@@ -1,1 +1,79 @@
-"""POST /chat: 사용자 입력을 pipelines/turn.py에 넘기고 답변을 돌려준다."""
+"""POST /chat: 사용자 입력을 pipelines/turn.py에 넘기고 답변을 돌려준다. 상담 목록·이력 조회도 여기서 한다."""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Request, Response
+
+from backend import db, session as sessions
+from backend.api import ApiError
+from backend.pipelines import turn
+from backend.schemas import ChatRequest
+
+router = APIRouter(prefix="/chat")
+COOKIE = "chat_owner"
+
+
+def _no_store(response):
+    response.headers["Cache-Control"] = "no-store"
+
+
+def _session_or_404(session_id, owner):
+    session = sessions.get(session_id, owner) if owner else None
+    if session is None:
+        raise ApiError(404, "SESSION_NOT_FOUND", "상담을 찾을 수 없습니다.")
+    return session
+
+
+@router.post("")
+def post_chat(body: ChatRequest, request: Request, response: Response):
+    _no_store(response)
+    owner = request.cookies.get(COOKIE)
+    if not body.message and body.profile is None:
+        raise ApiError(422, "VALIDATION_ERROR", "요청 값을 확인해 주세요.", [{"field": "message", "message": "message 또는 profile이 필요합니다."}])
+    if body.selected_listing and db.get_listing(body.selected_listing.source, body.selected_listing.id) is None:
+        raise ApiError(404, "LISTING_NOT_FOUND", "매물을 찾을 수 없습니다.")
+
+    is_new = body.session_id is None
+    if is_new:
+        owner = owner or str(uuid.uuid4())
+        session = sessions.create(owner)
+    else:
+        session = _session_or_404(body.session_id, owner)
+
+    if not session.lock.acquire(blocking=False):
+        raise ApiError(409, "TURN_IN_PROGRESS", "이전 메시지를 처리하고 있습니다.")
+    try:
+        reply = turn.handle(session, body)
+    except Exception:
+        if is_new:
+            sessions.SESSIONS.pop(session.session_id, None)
+        raise
+    finally:
+        session.lock.release()
+
+    if request.cookies.get(COOKIE) != owner:
+        response.set_cookie(COOKIE, owner, path="/chat", httponly=True, samesite="lax", secure=request.url.scheme == "https")
+    return {"session": session.summary(), "filters": session.filters, "reply": reply}
+
+
+@router.get("/sessions")
+def list_sessions(request: Request, response: Response,
+                  limit: Annotated[int, Query(ge=1, le=100)] = 20, offset: Annotated[int, Query(ge=0)] = 0):
+    _no_store(response)
+    owner = request.cookies.get(COOKIE)
+    items = sessions.list_for(owner) if owner else []
+    return {"items": [s.summary() for s in items[offset:offset + limit]], "total": len(items), "limit": limit, "offset": offset}
+
+
+@router.get("/sessions/{session_id}")
+def get_session(session_id: uuid.UUID, request: Request, response: Response):
+    _no_store(response)
+    session = _session_or_404(session_id, request.cookies.get(COOKIE))
+    return {
+        "session": session.summary(),
+        "filters": session.filters,
+        "profile": {k: v for k, v in session.profile.items() if v not in (None, [])},
+        "active_recommendations": session.active_recommendations,
+        "messages": session.messages,
+    }
