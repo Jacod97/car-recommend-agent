@@ -19,3 +19,6 @@ data/
 
 # 인증키
 .env
+
+# Node 패키지
+node_modules/
