@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <title>내차사기 · 차 뭐사징?</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="page-search">
+  <header class="top-bar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark"><svg viewBox="0 0 120 48" aria-hidden="true"><use href="#car-shape"></use></svg></span>
+      <span class="brand-name">차 뭐사징?</span>
+    </a>
+    <nav class="main-menu">
+      <a class="main-menu-item" href="search.html" aria-current="page">내차사기</a>
+      <a class="main-menu-item main-menu-agent" href="chat.html">
+        <svg aria-hidden="true"><use href="#icon-sparkle"></use></svg>AI 상담
+      </a>
+    </nav>
+    <label class="search-box">
+      <svg class="search-icon" aria-hidden="true"><use href="#search-icon"></use></svg>
+      <input id="search-input" type="search" placeholder="모델명으로 찾기 (예: 쏘렌토, 그랜저)" autocomplete="off">
+    </label>
+  </header>
+
+  <div class="container search-layout">
+    <aside class="filter-sidebar" aria-label="필터">
+      <section class="filter-section">
+        <button class="filter-section-header" type="button" aria-expanded="true">
+          <span>차종 <small>여러 개 선택</small></span>
+          <svg aria-hidden="true"><use href="#chevron-right"></use></svg>
+        </button>
+        <div class="filter-section-body">
+          <div class="button-grid" data-filter="bodyType"></div>
+        </div>
+      </section>
+
+      <section class="filter-section">
+        <button class="filter-section-header" type="button" aria-expanded="true">
+          <span>제조사 · 모델 <small>여러 개 선택</small></span>
+          <svg aria-hidden="true"><use href="#chevron-right"></use></svg>
+        </button>
+        <div class="filter-section-body">
+          <div id="maker-tree" class="maker-tree"></div>
+        </div>
+      </section>
+
+      <section class="filter-section">
+        <button class="filter-section-header" type="button" aria-expanded="true">
+          <span>가격 <small>만원</small></span>
+          <svg aria-hidden="true"><use href="#chevron-right"></use></svg>
+        </button>
+        <div class="filter-section-body">
+          <div class="range-row">
+            <select id="price-minimum"><option value="">최소</option></select>
+            <span>~</span>
+            <select id="price-maximum"><option value="">최대</option></select>
+          </div>
+          <div id="price-presets" class="button-grid button-grid-compact"></div>
+        </div>
+      </section>
+
+      <section class="filter-section">
+        <button class="filter-section-header" type="button" aria-expanded="true">
+          <span>연식</span>
+          <svg aria-hidden="true"><use href="#chevron-right"></use></svg>
+        </button>
+        <div class="filter-section-body">
+          <div class="range-row">
+            <select id="year-minimum"><option value="">최소</option></select>
+            <span>~</span>
+            <select id="year-maximum"><option value="">최대</option></select>
+          </div>
+        </div>
+      </section>
+
+      <section class="filter-section">
+        <button class="filter-section-header" type="button" aria-expanded="true">
+          <span>주행거리</span>
+          <svg aria-hidden="true"><use href="#chevron-right"></use></svg>
+        </button>
+        <div class="filter-section-body">
+          <div id="mileage-buttons" class="button-grid"></div>
+        </div>
+      </section>
+
+      <section class="filter-section">
+        <button class="filter-section-header" type="button" aria-expanded="true">
+          <span>연료</span>
+          <svg aria-hidden="true"><use href="#chevron-right"></use></svg>
+        </button>
+        <div class="filter-section-body">
+          <div class="check-list" data-filter="fuel"></div>
+        </div>
+      </section>
+
+      <section class="filter-section">
+        <button class="filter-section-header" type="button" aria-expanded="true">
+          <span>사고 여부</span>
+          <svg aria-hidden="true"><use href="#chevron-right"></use></svg>
+        </button>
+        <div class="filter-section-body">
+          <div class="check-list" data-filter="accident"></div>
+        </div>
+      </section>
+
+      <section class="filter-section">
+        <button class="filter-section-header" type="button" aria-expanded="true">
+          <span>판매처</span>
+          <svg aria-hidden="true"><use href="#chevron-right"></use></svg>
+        </button>
+        <div class="filter-section-body">
+          <div class="check-list" data-filter="source"></div>
+          <label class="check-row check-row-separated">
+            <input id="price-drop-only" type="checkbox">
+            <span class="check-label">가격 내린 매물만</span>
+          </label>
+        </div>
+      </section>
+    </aside>
+
+    <main class="search-results">
+      <div class="results-toolbar">
+        <h1 class="results-title">통합 매물 <strong id="result-count">0</strong>대</h1>
+        <select id="sort-select" class="sort-select" aria-label="정렬">
+          <option value="recent">최근 등록순</option>
+          <option value="priceAscending">낮은 가격순</option>
+          <option value="priceDescending">높은 가격순</option>
+          <option value="yearDescending">최신 연식순</option>
+          <option value="mileageAscending">짧은 주행거리순</option>
+        </select>
+      </div>
+
+      <div id="applied-filters" class="applied-filters">
+        <div id="applied-chips" class="applied-chips"></div>
+        <button id="reset-button" class="text-button" type="button">초기화</button>
+      </div>
+
+      <div id="listing-grid" class="listing-grid"></div>
+      <div id="empty-state" class="empty-state" hidden>
+        <p>조건에 맞는 매물이 없어요.</p>
+        <button id="empty-reset-button" class="text-button" type="button">필터 초기화</button>
+      </div>
+    </main>
+  </div>
+
+  <button id="consult-button" class="consult-button" type="button">
+    <svg aria-hidden="true"><use href="#icon-sparkle"></use></svg>AI와 상담하기
+  </button>
+
+  <dialog id="consult-dialog" class="consult-dialog" aria-labelledby="consult-dialog-title">
+    <form method="dialog">
+      <div class="dialog-top">
+        <span class="dialog-icon"><svg aria-hidden="true"><use href="#icon-sparkle"></use></svg></span>
+        <button class="icon-button" value="cancel" aria-label="닫기">
+          <svg aria-hidden="true"><use href="#close-icon"></use></svg>
+        </button>
+      </div>
+      <h2 id="consult-dialog-title">현재 조건으로 상담할까요?</h2>
+      <p id="dialog-description" class="dialog-description"></p>
+      <div id="dialog-chips" class="dialog-chips"></div>
+      <p class="dialog-count">조건에 맞는 매물 <strong id="dialog-count">0</strong>대</p>
+      <div class="dialog-actions">
+        <button id="consult-without-button" class="secondary-button" type="button">조건 없이 상담</button>
+        <button id="consult-with-button" class="primary-button" type="button">이 조건으로 상담</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="common.js"></script>
+  <script src="mock-data.js"></script>
+  <script src="search.js"></script>
+</body>
+</html>

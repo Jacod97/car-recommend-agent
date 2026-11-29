@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <title>차 뭐사징?</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="page-home">
+  <header class="top-bar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark"><svg viewBox="0 0 120 48" aria-hidden="true"><use href="#car-shape"></use></svg></span>
+      <span class="brand-name">차 뭐사징?</span>
+    </a>
+    <nav class="main-menu">
+      <a class="main-menu-item" href="search.html">내차사기</a>
+      <a class="main-menu-item main-menu-agent" href="chat.html">
+        <svg aria-hidden="true"><use href="#icon-sparkle"></use></svg>AI 상담
+      </a>
+    </nav>
+    <label class="search-box">
+      <svg class="search-icon" aria-hidden="true"><use href="#search-icon"></use></svg>
+      <input id="search-input" type="search" placeholder="모델명으로 찾기 (예: 쏘렌토, 그랜저)" autocomplete="off">
+    </label>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-search-card">
+          <h1>어떤 차를 찾으세요?</h1>
+          <p class="hero-stats">현대·기아 인증중고차, 헤이딜러, 케이카 매물 <strong id="total-count">0</strong>대를 한곳에서</p>
+
+          <div class="search-tabs" role="tablist">
+            <button class="search-tab" type="button" role="tab" data-tab="model" aria-selected="true">원하는 차가 있어요</button>
+            <button class="search-tab" type="button" role="tab" data-tab="budget" aria-selected="false">예산이 정해져 있어요</button>
+            <button class="search-tab" type="button" role="tab" data-tab="bodyType" aria-selected="false">차종으로 찾을래요</button>
+          </div>
+
+          <div class="search-row">
+            <div class="search-panel" data-panel="model">
+              <select id="maker-select" class="hero-select"><option value="">제조사 전체</option></select>
+              <select id="model-select" class="hero-select"><option value="">모델 전체</option></select>
+            </div>
+            <div class="search-panel" data-panel="budget" hidden>
+              <select id="budget-minimum" class="hero-select"><option value="">최소 금액</option></select>
+              <span class="range-separator">~</span>
+              <select id="budget-maximum" class="hero-select"><option value="">최대 금액</option></select>
+            </div>
+            <div class="search-panel" data-panel="bodyType" hidden>
+              <div id="body-type-chips" class="chip-list"></div>
+            </div>
+            <button id="hero-search-button" class="primary-button" type="button"><span id="hero-search-count">0</span>대 보기</button>
+          </div>
+
+          <p id="budget-hint" class="search-hint" hidden>
+            예산을 얼마로 잡을지 모르겠다면 <a id="budget-agent-link" href="#">AI 상담</a>에서 소득과 고정 지출로 계산해 드려요.
+          </p>
+        </div>
+
+        <form id="agent-form" class="agent-card">
+          <svg class="agent-decoration" viewBox="0 0 120 48" aria-hidden="true"><use href="#car-shape"></use></svg>
+          <span class="agent-badge"><svg aria-hidden="true"><use href="#icon-sparkle"></use></svg>AI 상담</span>
+          <h2>뭘 살지 모르겠다면<br>대화로 찾아보세요</h2>
+          <p>예산과 소득, 누가 어디에 타는지 말하면 맞는 매물 5대를 골라 이유와 함께 보여 드려요.</p>
+          <div class="agent-input-box">
+            <input id="agent-input" type="text" placeholder="예) 아이 둘 있고 예산은 3천 정도예요" autocomplete="off">
+            <button class="send-button" type="submit" aria-label="상담 시작">
+              <svg aria-hidden="true"><use href="#send-icon"></use></svg>
+            </button>
+          </div>
+          <div id="agent-suggestions" class="agent-suggestions"></div>
+        </form>
+      </div>
+    </section>
+
+    <section class="container theme-section">
+      <div id="theme-list" class="theme-list"></div>
+    </section>
+
+    <section class="container home-section">
+      <div class="section-header">
+        <h2>새로 들어온 매물</h2>
+        <a class="section-link" href="search.html?sort=recent">전체 보기</a>
+        <div class="scroll-buttons" data-target="new-listings"></div>
+      </div>
+      <div id="new-listings" class="card-row"></div>
+    </section>
+
+    <section class="container home-section">
+      <div class="section-header">
+        <h2>가격이 내린 매물</h2>
+        <a class="section-link" href="search.html?priceDrop=1">전체 보기</a>
+        <div class="scroll-buttons" data-target="price-drop-listings"></div>
+      </div>
+      <div id="price-drop-listings" class="card-row"></div>
+    </section>
+
+    <section class="container home-section">
+      <div class="section-header">
+        <h2>인기 모델</h2>
+        <span class="section-note">매물 수 기준</span>
+      </div>
+      <div id="model-tabs" class="model-tabs" role="tablist"></div>
+      <div id="model-grid" class="model-grid"></div>
+    </section>
+
+    <section class="container home-section">
+      <div class="section-header">
+        <h2>타 본 사람들 이야기</h2>
+        <span class="section-note">커뮤니티와 시승기에서 모은 이야기</span>
+      </div>
+      <div id="review-grid" class="review-grid"></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p class="footer-brand">차 뭐사징?</p>
+      <p>현대 인증중고차, 기아 인증중고차, 헤이딜러, 케이카의 매물을 모아 보여 줍니다. 매물 정보는 각 판매처 기준입니다.</p>
+      <p>목업 화면이며 표시된 매물과 이야기는 예시입니다.</p>
+    </div>
+  </footer>
+
+  <script src="common.js"></script>
+  <script src="mock-data.js"></script>
+  <script src="home.js"></script>
+</body>
+</html>
