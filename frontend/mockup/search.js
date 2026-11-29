@@ -299,7 +299,7 @@ elements.consultWithButton.addEventListener("click", () => {
   window.location.href = pageUrl("chat.html", filtersToParameters(filters));
 });
 elements.consultWithoutButton.addEventListener("click", () => {
-  window.location.href = "chat.html";
+  window.location.href = "survey.html";
 });
 
 // 팝업 바깥(어두운 부분)을 누르면 닫는다

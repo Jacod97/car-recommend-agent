@@ -66,9 +66,13 @@ function goTo(url) {
   window.location.href = url;
 }
 
-// 고른 조건은 내차사기(매물 목록)로, 상담 메시지는 AI 상담으로 넘긴다
+// 고른 조건은 내차사기(매물 목록)로, 추천 상담은 설문을 거쳐 AI 상담으로, 후기 질문은 바로 AI 상담으로 넘긴다
 function searchPageUrl(parameters) {
   return pageUrl("search.html", parameters);
+}
+
+function surveyPageUrl(parameters) {
+  return pageUrl("survey.html", parameters);
 }
 
 function chatPageUrl(parameters) {
@@ -170,7 +174,7 @@ function renderAgentSuggestions() {
   for (const suggestion of AGENT_SUGGESTIONS) {
     const chip = createElement("button", "agent-suggestion", suggestion);
     chip.type = "button";
-    chip.addEventListener("click", () => goTo(chatPageUrl({ message: suggestion })));
+    chip.addEventListener("click", () => goTo(surveyPageUrl({ message: suggestion })));
     elements.agentSuggestions.append(chip);
   }
 }
@@ -180,7 +184,7 @@ function renderAgentSuggestions() {
 function renderThemes() {
   for (const theme of THEMES) {
     const item = createElement("a", theme.isAgent ? "theme-item theme-item-agent" : "theme-item");
-    item.href = theme.isAgent ? chatPageUrl(theme.parameters) : searchPageUrl(theme.parameters);
+    item.href = theme.isAgent ? surveyPageUrl(theme.parameters) : searchPageUrl(theme.parameters);
     const icon = createElement("span", "theme-icon");
     icon.append(createIcon(theme.icon));
     item.append(icon, createElement("span", "theme-label", theme.label));
@@ -334,12 +338,12 @@ elements.budgetMaximum.addEventListener("change", () => {
 
 elements.heroSearchButton.addEventListener("click", () => goTo(searchPageUrl(heroParameters())));
 
-elements.budgetAgentLink.href = chatPageUrl({ message: BUDGET_AGENT_MESSAGE });
+elements.budgetAgentLink.href = surveyPageUrl({ message: BUDGET_AGENT_MESSAGE });
 
 elements.agentForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const message = elements.agentInput.value.trim();
-  goTo(message ? chatPageUrl({ message }) : chatPageUrl());
+  goTo(surveyPageUrl(message ? { message } : {}));
 });
 
 // 시작

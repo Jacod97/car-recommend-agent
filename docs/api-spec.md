@@ -108,7 +108,8 @@ GET /listings?brand=기아&model=기아:쏘렌토&year_min=2021&price_max=3500&s
 | 본문 필드 | 형식 | 설명 |
 |---|---|---|
 | `session_id` | UUID 문자열 또는 `null` | 생략하거나 `null`이면 새 상담. 기존 값이면 그 상담을 이어간다 |
-| `message` | 문자열, 필수 | 앞뒤 공백을 없앤 뒤 1~2,000자 |
+| `message` | 문자열 또는 `null` | 앞뒤 공백을 없앤 뒤 1~2,000자. 새 상담을 설문만으로 시작할 때는 생략할 수 있다 |
+| `profile` | [`Profile`](#profile), 선택 | 상담 시작 설문의 답. 보내면 저장된 설문을 통째로 교체한다 |
 | `filters` | 객체, 선택 | [검색 필터](#검색-필터)의 키와 검증 규칙을 사용하고 다중 값은 JSON 배열로 보낸다 |
 | `selected_listing` | `{ "source": string, "id": string }`, 선택 | 매물 카드에서 시작한 질문의 대상 |
 
@@ -119,6 +120,14 @@ GET /listings?brand=기아&model=기아:쏘렌토&year_min=2021&price_max=3500&s
     "body_type": ["SUV", "RV"],
     "price_max": 3500
   }
+}
+```
+
+설문으로 새 상담을 시작하는 요청 예시
+
+```json
+{
+  "profile": {"price": 2700, "annual_salary": 4800, "fixed_expense_monthly": 60, "cash": 500, "car_types": ["sedan"], "usages": ["commute"]}
 }
 ```
 
@@ -156,6 +165,8 @@ GET /listings?brand=기아&model=기아:쏘렌토&year_min=2021&price_max=3500&s
 
 ### 동작 규칙
 
+- 새 상담에는 `message`와 `profile` 중 하나 이상이 있어야 한다. 설문을 건너뛰면 `profile: {}`을 보낸다.
+- `profile`을 보낸 턴은 추가 질문 없이 추천(`type: "recommendation"`)을 반환한다. 생략하면 저장된 설문을 그대로 쓴다.
 - 요청에 담긴 `filters`는 저장된 조건을 통째로 교체한다. `{}`를 보내면 조건을 모두 지운다. 생략하면 기존 상담은 저장된 조건을 쓰고, 새 상담은 `{}`로 시작한다.
 - “이 중에 뭐가 좋아?”는 저장된 검색 조건에 맞는 매물을 비교한다. “2번 차”는 상담에 저장된 추천 순위로 대상을 찾는다.
 - 추천 응답은 현재 추천을 교체한다. 추가 질문과 일반 답변은 현재 추천을 유지한다. 검색 조건을 바꾸면 현재 추천을 비우고, 같은 턴에 새 추천이 반환되면 그 결과를 반영한다. 이전 메시지에 담긴 추천은 상담 이력에서 조회할 수 있다.
@@ -165,7 +176,7 @@ GET /listings?brand=기아&model=기아:쏘렌토&year_min=2021&price_max=3500&s
 
 | HTTP | `error.code` | 발생 조건 |
 |---|---|---|
-| `422` | `VALIDATION_ERROR` | 본문 타입·범위 오류, 필수값 누락, 공백뿐인 메시지, 잘못된 매물 식별자 |
+| `422` | `VALIDATION_ERROR` | 본문 타입·범위 오류, 새 상담에 `message`와 `profile`이 모두 없음, 공백뿐인 메시지, 잘못된 매물 식별자 |
 | `404` | `SESSION_NOT_FOUND` | 상담이 없거나 현재 사용자 소유가 아님 |
 | `404` | `LISTING_NOT_FOUND` | `selected_listing`이 가리키는 매물이 없음 |
 | `409` | `TURN_IN_PROGRESS` | 같은 상담의 직전 메시지를 처리 중 |
@@ -249,6 +260,7 @@ GET /chat/sessions/b9bfc6d5-fc77-45e3-9ced-9e52099d0564
 |---|---|---|
 | `session` | [`SessionSummary`](#sessionsummary) | 상담 ID, 제목, 마지막 갱신 시각 |
 | `filters` | 객체 | 현재 저장된 검색 필터 |
+| `profile` | [`Profile`](#profile) | 저장된 설문. 설문을 하지 않았으면 `{}` |
 | `active_recommendations` | [`Recommendation`](#recommendation) 배열 | 매물 패널에 표시할 현재 추천 |
 | `messages` | [`UserMessage`](#usermessage) 또는 [`AssistantMessage`](#assistantmessage) 배열 | 저장된 대화 |
 
@@ -260,6 +272,7 @@ GET /chat/sessions/b9bfc6d5-fc77-45e3-9ced-9e52099d0564
     "updated_at": "2026-11-29T09:00:02Z"
   },
   "filters": {"body_type": ["SUV", "RV"], "price_max": 3500},
+  "profile": {},
   "active_recommendations": [],
   "messages": [
     {
@@ -322,6 +335,19 @@ GET /chat/sessions/b9bfc6d5-fc77-45e3-9ced-9e52099d0564
 | `accident` | 열거형 또는 `null` | `no_accident`, `simple_repair`, `accident` 중 하나 |
 | `first_seen_on` | 날짜 문자열 또는 `null` | 통합 데이터에서 처음 확인한 날짜 |
 | `url`, `image_url` | 문자열 또는 `null` | 판매처 매물 주소와 표시 가능한 사진 주소 |
+
+#### `Profile`
+
+상담 시작 설문의 답이다. 모든 필드는 선택이며 금액은 만원이다. 답하지 않은 항목은 생략하거나 `null` 또는 빈 배열로 보낸다.
+
+| 필드 | 형식 | 설명 |
+|---|---|---|
+| `price` | 0 이상 숫자 또는 `null` | 희망 가격. 추천은 이 값의 1.2배까지 찾고, 넘는 매물은 점수에서 깎는다 |
+| `annual_salary` | 0 이상 숫자 또는 `null` | 연봉 |
+| `fixed_expense_monthly` | 0 이상 숫자 또는 `null` | 월 고정 지출 (월세·통신비 등) |
+| `cash` | 0 이상 숫자 또는 `null` | 차에 쓸 수 있는 현금(선수금). 차값과의 차액은 할부로 계산한다 |
+| `car_types` | 열거형 배열 | `light`(경차), `sedan`(세단), `suv`(SUV). 빈 배열이면 상관없음 |
+| `usages` | 열거형 배열 | `commute`(출퇴근), `weekend`(주말·나들이), `family`(가족 태우기), `long_distance`(장거리) |
 
 #### `SessionSummary`
 

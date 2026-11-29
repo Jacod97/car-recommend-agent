@@ -1814,3 +1814,189 @@ button {
   font-size: 11px;
   font-weight: 700;
 }
+
+/* 설문 */
+
+.survey {
+  display: flex;
+  justify-content: center;
+  padding: 40px 20px 60px;
+}
+
+.survey-card {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 100%;
+  max-width: 680px;
+  padding: 32px 36px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.survey-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.survey-head h1 {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.survey-head p,
+.survey-hint {
+  color: var(--text-secondary);
+}
+
+.survey-hint {
+  font-size: 13px;
+}
+
+.survey-question {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.survey-question h2 {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.survey-question h2 small {
+  margin-left: 6px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.survey-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.survey-option {
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.survey-option:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.survey-option[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+
+.survey-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.survey-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.survey-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.survey-input-wide {
+  max-width: 260px;
+}
+
+.survey-input:focus-within {
+  border-color: var(--accent);
+}
+
+.survey-input input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 15px;
+  text-align: right;
+}
+
+.survey-input span {
+  color: var(--text-tertiary);
+  font-size: 13px;
+}
+
+.survey-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.survey-actions .primary-button {
+  flex: 1;
+  min-width: 0;
+  height: 46px;
+}
+
+/* AI 상담 첫머리의 설문 요약 */
+
+.survey-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.survey-summary-title {
+  margin-right: 4px;
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+
+.survey-summary-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.survey-summary-edit {
+  margin-left: auto;
+  color: var(--accent);
+  font-weight: 600;
+}

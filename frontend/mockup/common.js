@@ -363,3 +363,45 @@ function setupHeaderSearch(onSubmit) {
     else window.location.href = pageUrl("search.html", { search: text });
   });
 }
+
+// 설문: 새 상담을 시작할 때 받는다. 모두 선택이고, 주소로 AI 상담 화면에 넘긴다
+
+const PRICE_SEARCH_RATIO = 1.2; // 희망 가격의 1.2배까지 찾는다
+const SURVEY_NUMBER_KEYS = ["price", "salary", "fixedExpense", "cash"];
+const SURVEY_CAR_TYPES = { 경차: ["경차"], 세단: ["준중형", "중형", "대형"], SUV: ["SUV"] };
+const SURVEY_USAGES = ["출퇴근", "주말·나들이", "가족 태우기", "장거리"];
+const SURVEY_KEYS = [...SURVEY_NUMBER_KEYS, "carType", "usage", "survey"];
+
+function surveyFromParameters(parameters) {
+  const survey = { carTypes: new Set(), usages: new Set() };
+  for (const key of SURVEY_NUMBER_KEYS) {
+    const text = parameters.get(key);
+    survey[key] = text && !Number.isNaN(Number(text)) ? Number(text) : null;
+  }
+  for (const value of (parameters.get("carType") ?? "").split(",")) {
+    if (SURVEY_CAR_TYPES[value]) survey.carTypes.add(value);
+  }
+  for (const value of (parameters.get("usage") ?? "").split(",")) {
+    if (SURVEY_USAGES.includes(value)) survey.usages.add(value);
+  }
+  return survey;
+}
+
+function surveyToParameters(survey) {
+  const parameters = {};
+  for (const key of SURVEY_NUMBER_KEYS) {
+    if (survey[key] !== null) parameters[key] = survey[key];
+  }
+  if (survey.carTypes.size > 0) parameters.carType = [...survey.carTypes].join(",");
+  if (survey.usages.size > 0) parameters.usage = [...survey.usages].join(",");
+  return parameters;
+}
+
+function describeSurvey(survey) {
+  const labels = [];
+  if (survey.price !== null) labels.push(`${formatPrice(survey.price)}만원 희망`);
+  if (survey.salary !== null) labels.push(`연봉 ${formatPrice(survey.salary)}만원`);
+  if (survey.fixedExpense !== null) labels.push(`고정 지출 월 ${formatPrice(survey.fixedExpense)}만원`);
+  if (survey.cash !== null) labels.push(`현금 ${formatPrice(survey.cash)}만원`);
+  return [...labels, ...survey.carTypes, ...survey.usages];
+}

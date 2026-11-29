@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <title>설문 · 차 뭐사징?</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="page-survey">
+  <header class="top-bar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark"><svg viewBox="0 0 120 48" aria-hidden="true"><use href="#car-shape"></use></svg></span>
+      <span class="brand-name">차 뭐사징?</span>
+    </a>
+    <nav class="main-menu">
+      <a class="main-menu-item" href="search.html">내차사기</a>
+      <a class="main-menu-item main-menu-agent" href="survey.html" aria-current="page">
+        <svg aria-hidden="true"><use href="#icon-sparkle"></use></svg>AI 상담
+      </a>
+    </nav>
+    <label class="search-box">
+      <svg class="search-icon" aria-hidden="true"><use href="#search-icon"></use></svg>
+      <input id="search-input" type="search" placeholder="모델명으로 찾기 (예: 쏘렌토, 그랜저)" autocomplete="off">
+    </label>
+  </header>
+
+  <main class="survey">
+    <form id="survey-form" class="survey-card">
+      <div class="survey-head">
+        <span class="chat-empty-icon"><svg aria-hidden="true"><use href="#icon-sparkle"></use></svg></span>
+        <h1>몇 가지만 알려 주세요</h1>
+        <p>모두 선택이에요. 비워 두거나 건너뛰어도 바로 추천해 드려요.</p>
+      </div>
+
+      <section class="survey-question">
+        <h2>희망 가격 <small>만원</small></h2>
+        <p class="survey-hint">이 가격 근처로 찾고, 조금 넘어도 좋은 매물이면 함께 보여 드려요.</p>
+        <label class="survey-input survey-input-wide">
+          <input id="price-input" type="number" min="0" step="100" placeholder="예) 2700"><span>만원</span>
+        </label>
+        <div id="price-presets" class="survey-options"></div>
+      </section>
+
+      <section class="survey-question">
+        <h2>재무 정보 <small>할부·유지비가 무리인지 계산해요</small></h2>
+        <div class="survey-fields">
+          <label class="survey-field">연봉
+            <span class="survey-input"><input id="salary-input" type="number" min="0" step="100" placeholder="예) 4800"><span>만원</span></span>
+          </label>
+          <label class="survey-field">월 고정 지출 (월세·통신비 등)
+            <span class="survey-input"><input id="fixed-expense-input" type="number" min="0" step="10" placeholder="예) 60"><span>만원</span></span>
+          </label>
+          <label class="survey-field">차에 쓸 수 있는 현금 (선수금)
+            <span class="survey-input"><input id="cash-input" type="number" min="0" step="100" placeholder="예) 500"><span>만원</span></span>
+          </label>
+        </div>
+        <p class="survey-hint">현금보다 비싼 차는 차액을 할부로 계산해요.</p>
+      </section>
+
+      <section class="survey-question">
+        <h2>차종 <small>여러 개 선택</small></h2>
+        <div id="car-type-options" class="survey-options"></div>
+      </section>
+
+      <section class="survey-question">
+        <h2>주 용도 <small>여러 개 선택</small></h2>
+        <div id="usage-options" class="survey-options"></div>
+      </section>
+
+      <div class="survey-actions">
+        <button id="skip-button" class="secondary-button" type="button">건너뛰기</button>
+        <button class="primary-button" type="submit">추천 받기</button>
+      </div>
+    </form>
+  </main>
+
+  <script src="common.js"></script>
+  <script src="mock-data.js"></script>
+  <script src="survey.js"></script>
+</body>
+</html>
