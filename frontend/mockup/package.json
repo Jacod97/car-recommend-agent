@@ -1,0 +1,13 @@
+{
+  "name": "car-recommend-mockup",
+  "version": "0.1.0",
+  "private": true,
+  "description": "차 뭐사징? 화면 목업",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.3.0"
+  }
+}

@@ -1,34 +1,41 @@
 # 저장소 구조
 
-작성일: 2026-11-24 · 기준: 같은 날 고친 `docs/project.md`와 `docs/agent-design.md`, `listing_analysis.ipynb`
+작성일: 2026-11-24 · 고침: 2026-11-29 (전처리를 `scripts/`로 옮김, `api/`와 `db.py` 추가, `src/carrec/`을 `backend/`로 바꿈) · 기준: `docs/project.md`와 `docs/agent-design.md`, `listing_analysis.ipynb`
 
 ## 1. 구분 기준
 
-저장소의 Code는 System과 일회성 Code로 나눈다. System은 Agent, 도구, 이 둘을 묶는 Pipeline, 데이터 전처리로 이루어진다. Agent는 LLM(Large Language Model)을 호출하는 단계 6개이고, 도구는 LLM 없이 Code로 계산하는 단계 2개다. Pipeline은 Agent와 도구를 정해진 순서로 호출하는 Code다. 일회성 Code는 데이터를 모으거나 살펴볼 때 사람이 직접 실행하는 Code이고, System은 이것을 import하지 않는다.
+저장소의 Code는 System과 일회성 Code로 나눈다. System은 사용자 요청마다 실행되는 Code로, API, Agent, 도구, 이 둘을 묶는 Pipeline으로 이루어진다. Agent는 LLM(Large Language Model)을 호출하는 단계 6개이고, 도구는 LLM 없이 Code로 계산하는 단계 2개다. Pipeline은 Agent와 도구를 정해진 순서로 호출하는 Code다. 일회성 Code는 데이터를 모으고, DB를 만들고, 살펴볼 때 사람이 직접 실행하는 Code다. 수집과 전처리가 여기에 속한다.
 
-두 쪽은 `data/processed/`의 파일로만 이어진다. 수집 Script가 이 경로에 출처별 `.jsonl` 파일을 쓰고, System의 전처리가 그 파일을 읽는다.
+두 쪽은 전처리가 만든 DB 파일로만 이어진다. 전처리 Script가 `data/processed/`의 출처별 `.jsonl` 파일을 읽어 DB를 만들고, System은 그 DB를 읽는다. DB의 표·열 정의는 System의 `db.py`에 두고, 전처리 Script가 이것을 import해 그 형식대로 DB를 만든다. 정의가 한 곳에만 있어야 한쪽만 바뀌어 조회가 틀어지는 일이 없다.
 
-최상위 경로는 표 1과 같다. 작성일 기준 `src/`는 아직 없고, 나머지 경로는 지금 위치 그대로다.
+Import 방향은 `scripts/` → `backend/`만 허용한다. `backend/`는 `scripts/`와 Notebook을 import하지 않는다.
+
+최상위 경로는 표 1과 같다. 최상위에는 System Code를 두지 않는다.
 
 표 1. 최상위 경로
 
 | 경로 | 구분 | 내용 | Git |
 |---|---|---|---|
-| `src/` | System | Agent, 도구, Pipeline, 전처리 | 포함 |
-| `scripts/` | 일회성 | 수집 Script 5개 (`crawl*.py`) | 포함 |
+| `backend/` | System | API, Agent, 도구, Pipeline, DB 조회 | 포함 |
+| `frontend/` | 화면 | API와 HTTP로만 통신하는 화면. 지금은 Electron 목업(`mockup/`, `docs/mockup.md`)만 있음 (미정: 같은 저장소에 둘지) | 포함 |
+| `scripts/` | 일회성 | 수집 Script (`crawl*.py`), 전처리 (`preprocess/`) | 포함 |
 | `listing_analysis.ipynb`, `review_analysis.ipynb` | 일회성 | 수집한 데이터를 분석한 Notebook | 포함 |
-| `data/` | 데이터 | 수집 결과(`raw/`, `processed/`)와 전처리 결과 | 제외 |
+| `data/` | 데이터 | 수집 결과(`raw/`, `processed/`)와 전처리 결과(DB) | 제외 |
 | `docs/` | 문서 | 설계 문서 | 포함 |
-| `pyproject.toml`, `uv.lock` | 설정 | 의존성 | 포함 |
+| `pyproject.toml`, `uv.lock` | 설정 | 의존성, `backend` 패키지 빌드 설정 | 포함 |
 
-## 2. src 구조
+## 2. backend 구조
 
-`src/`에는 Package 하나를 두고, 그 안을 네 묶음과 공통 파일 네 개로 나눈다. 그림 1이 전체 구조다. 파일 오른쪽에는 그 파일이 하는 일을 적었고, `agents/`와 `tools/`는 `agent-design.md`의 이름을 앞에 붙였다. 파일마다의 설명은 3장부터 7장에 있다. SQL은 Structured Query Language, DB는 Database를 줄인 말이다.
+`backend/`는 그 자체가 Package이고(`import backend`), 네 묶음과 공통 파일 다섯 개로 나눈다. 그림 1이 전체 구조다. 파일 오른쪽에는 그 파일이 하는 일을 적었고, `agents/`와 `tools/`는 `agent-design.md`의 이름을 앞에 붙였다. 파일마다의 설명은 3장부터 6장과 8장에 있고, `backend/` 밖으로 옮긴 전처리는 7장에 있다. SQL은 Structured Query Language, DB는 Database를 줄인 말이다.
 
-그림 1. src 구조
+그림 1. backend 구조
 
 ```text
-src/carrec/
+backend/
+├─ api/
+│   ├─ main.py                     FastAPI 앱, 라우터 등록
+│   ├─ chat.py                     POST /chat: 사용자 입력 → pipelines/turn.py
+│   └─ listings.py                 GET /listings: 필터 조회 → db.py
 ├─ agents/
 │   ├─ orchestrator.py             오케스트레이터: 사용자와 대화, 담당 Agent 정하기
 │   ├─ consult/                    상담: 사용자를 상대하는 쪽
@@ -44,12 +51,7 @@ src/carrec/
 ├─ pipelines/
 │   ├─ turn.py                     사용자 입력 한 건 처리
 │   └─ recommend.py                추천: 니즈 분석에서 TOP5까지
-├─ preprocess/
-│   ├─ normalize.py                출처별 매물을 한 형식으로 통합
-│   ├─ car_models.py               모델명 통일, 차종 · 제원 정리
-│   ├─ fair_price.py               매물별 적정가 계산
-│   ├─ review_index.py             리뷰 벡터 인덱스 생성
-│   └─ build.py                    전처리 전체 실행
+├─ db.py                           DB 표·열 정의와 조회
 ├─ schemas.py                      공용 데이터 형식
 ├─ session.py                      대화 상태 저장
 ├─ llm.py                          LLM 호출
@@ -60,36 +62,50 @@ src/carrec/
 
 표 2. 묶음의 역할
 
-| 경로 | 역할 | 실행 시점 |
-|---|---|---|
-| `agents/` | LLM을 호출하는 단계. 파일 하나에 Agent 하나. 오케스트레이터 아래를 `consult/`와 `search/`로 나눔 | 사용자 요청마다 |
-| `tools/` | LLM 없이 Code로 계산하는 단계. 같은 입력이면 항상 같은 결과가 나옴 | 사용자 요청마다 |
-| `pipelines/` | Agent와 도구를 정해진 순서로 호출함 | 사용자 요청마다 |
-| `preprocess/` | 수집 결과(`data/processed/`)를 System이 읽는 데이터로 바꿈 | 수집 후 따로 |
+| 경로 | 역할 |
+|---|---|
+| `api/` | 화면(`frontend/`)과 HTTP로 통신함. 요청을 받아 넘기고 응답을 돌려주는 일만 하고, 추천 로직은 두지 않음 |
+| `agents/` | LLM을 호출하는 단계. 파일 하나에 Agent 하나. 오케스트레이터 아래를 `consult/`와 `search/`로 나눔 |
+| `tools/` | LLM 없이 Code로 계산하는 단계. 같은 입력이면 항상 같은 결과가 나옴 |
+| `pipelines/` | Agent와 도구를 정해진 순서로 호출함 |
+
+네 묶음 모두 사용자 요청마다 실행된다.
 
 ### 호출 방향
 
+- `api/`는 `pipelines/turn.py`와 `db.py`만 호출함. `agents/`와 `tools/`를 직접 호출하지 않음
 - `pipelines/`는 `agents/`와 `tools/`를 호출함. 반대 방향 호출은 없음
 - `agents/`와 `tools/`는 서로 import하지 않음. Agent 파일끼리도 import하지 않음. 순서와 전달은 `pipelines/`가 맡음
 - LLM은 `agents/`만 쓰고, `llm.py`를 거쳐서만 호출함
-- SQL은 `agents/search/sql_agent.py`에서만 실행함. 읽기 전용이며 SELECT만 허용함
-- `preprocess/`는 다른 세 묶음을 import하지 않음
-- `src/`는 `scripts/`와 Notebook을 import하지 않음
+- DB는 `db.py`를 거쳐서만 읽음. 읽기 전용이며 SELECT만 허용함. LLM이 쓴 SQL은 `agents/search/sql_agent.py`만 `db.py`로 실행함
+- `backend/`는 `scripts/`와 Notebook을 import하지 않음
 
 ### 미정 사항
 
-- Package 이름: `carrec`은 임시 이름
-- `project.md`의 "화면"에 해당하는 Code의 위치. 화면은 `pipelines/turn.py`를 호출하고, "필터"는 LLM 없이 매물 DB를 바로 조회함
+- `frontend/`를 이 저장소에 둘지, 별도 저장소로 뺄지
+- `agents/`의 구성 (다시 검토 중)
 
-## 3. agents
+## 3. api
+
+API는 화면이 System을 부르는 입구다. FastAPI로 만들고 `uv run uvicorn backend.api.main:app`으로 실행한다. 요청·응답 형식은 `schemas.py`에 둔다. 사용자가 여럿이므로 대화 상태는 세션 ID로 구분해 `session.py`로 저장하고 불러온다. 파일마다 하는 일은 표 3과 같다.
+
+표 3. api의 파일
+
+| 파일 | 하는 일 | 호출하는 곳 |
+|---|---|---|
+| `main.py` | FastAPI 앱을 만들고 라우터를 등록함 | |
+| `chat.py` | `POST /chat`. 사용자 입력과 세션 ID를 받아 답변을 돌려줌. 챗봇 화면이 씀 | `pipelines/turn.py` |
+| `listings.py` | `GET /listings`. 필터 조건으로 통합 매물 목록을 돌려줌. LLM과 SQL 에이전트를 거치지 않음. `agent-design.md` 시나리오 6의 목록 화면이 씀 | `db.py` |
+
+## 4. agents
 
 Agent는 LLM을 호출해 입력을 정해진 형식의 출력으로 바꾸는 단계 하나다. `agent-design.md`의 "에이전트" 표에 있는 6개를 파일 하나씩으로 옮긴다.
 
 `orchestrator.py`는 사용자와 직접 대화하는 하나뿐인 Agent라 `agents/` 바로 아래에 둔다. 나머지 5개는 무엇을 상대하는지로 나눈다. `consult/`(상담)는 사용자의 말을 이해하고 결과를 사용자에게 설명하는 쪽이고, `search/`(탐색)는 차와 근거를 찾는 쪽이다.
 
-Agent 설명에는 `agent-design.md`의 용어를 그대로 쓴다. 뜻은 표 3과 같다.
+Agent 설명에는 `agent-design.md`의 용어를 그대로 쓴다. 뜻은 표 4와 같다.
 
-표 3. Agent 설명에 쓰는 용어
+표 4. Agent 설명에 쓰는 용어
 
 | 용어 | 뜻 | 예 |
 |---|---|---|
@@ -103,9 +119,9 @@ Agent 설명에는 `agent-design.md`의 용어를 그대로 쓴다. 뜻은 표 3
 | 거절한 매물 | 추천받았지만 사용자가 마음에 들어 하지 않은 매물. 다음 추천에서 빠짐 | |
 | TOP5 | 사용자에게 보여주는 추천 매물 5대 | |
 
-파일마다 하는 일은 표 4와 같다. 예는 `agent-design.md`의 시나리오에서 가져왔고, 숫자는 그 문서가 밝힌 대로 설명용 예시다.
+파일마다 하는 일은 표 5와 같다. 예는 `agent-design.md`의 시나리오에서 가져왔고, 숫자는 그 문서가 밝힌 대로 설명용 예시다.
 
-표 4. agents의 파일
+표 5. agents의 파일
 
 | 파일 | 하는 일 | 입력 → 출력 | 예 |
 |---|---|---|---|
@@ -118,14 +134,14 @@ Agent 설명에는 `agent-design.md`의 용어를 그대로 쓴다. 뜻은 표 3
 
 ### 특이사항
 
-- `search/sql_agent.py`: SQL을 실행하는 함수를 이 파일 안에 둠. DB의 표와 열 설명, SELECT 검사처럼 파일이 늘면 `search/sql_agent/`로 바꿈
+- `search/sql_agent.py`: LLM에게 줄 표·열 설명은 `db.py`의 정의에서 가져오고, 만든 SQL은 `db.py`로 실행함. SELECT 검사도 `db.py`가 맡음
 - `search/review.py`: 리뷰 벡터 인덱스를 검색하는 함수를 이 파일 안에 둠
 
-## 4. tools
+## 5. tools
 
-도구는 LLM 없이 Code로 계산하는 단계다. 같은 입력이면 항상 같은 결과가 나온다. `agent-design.md`의 "도구" 표에 있는 2개를 파일 하나씩으로 옮긴다. 파일마다 하는 일은 표 5와 같다.
+도구는 LLM 없이 Code로 계산하는 단계다. 같은 입력이면 항상 같은 결과가 나온다. `agent-design.md`의 "도구" 표에 있는 2개를 파일 하나씩으로 옮긴다. 파일마다 하는 일은 표 6과 같다.
 
-표 5. tools의 파일
+표 6. tools의 파일
 
 | 파일 | 하는 일 | 입력 → 출력 | 예 |
 |---|---|---|---|
@@ -140,22 +156,22 @@ Agent 설명에는 `agent-design.md`의 용어를 그대로 쓴다. 뜻은 표 3
 - `scoring.py`: 딜러에 넘길 상위 매물 수 (30대 제안)
 - `finance.py`: 월 여유 중 차량비로 쓸 수 있는 비율
 
-## 5. pipelines
+## 6. pipelines
 
-Pipeline은 Agent와 도구를 정해진 순서로 호출한다. `agent-design.md`의 흐름은 추천, 피드백, 질문 세 개인데, 여러 단계를 순서대로 묶는 것은 추천뿐이라 파일은 두 개다. 피드백은 거절한 매물을 빼고 추천을 다시 실행하는 것이고, 질문은 Agent 하나를 호출하는 것이라 `turn.py`가 맡는다. 파일마다 하는 일은 표 6과 같다.
+Pipeline은 Agent와 도구를 정해진 순서로 호출한다. `agent-design.md`의 흐름은 추천, 피드백, 질문 세 개인데, 여러 단계를 순서대로 묶는 것은 추천뿐이라 파일은 두 개다. 피드백은 거절한 매물을 빼고 추천을 다시 실행하는 것이고, 질문은 Agent 하나를 호출하는 것이라 `turn.py`가 맡는다. 파일마다 하는 일은 표 7과 같다.
 
-표 6. pipelines의 파일
+표 7. pipelines의 파일
 
 | 파일 | 하는 일 | 입력 → 출력 | 예 |
 |---|---|---|---|
 | `turn.py` | 사용자 입력 한 건을 받아 `orchestrator.py`를 호출함. 오케스트레이터가 다음 질문을 내면 그대로 답함. 추천이나 재추천이면 `recommend.py`를 실행함. 매물 질문이면 `sql_agent.py`를, 모델 질문이면 `review.py`를 호출하고, 그 결과를 오케스트레이터가 사용자에게 전함. 화면이 호출하는 진입점 | 사용자 입력 + 대화 상태 → 답변 | 시나리오 4 (특정 매물 질문), 시나리오 5 (모델 질문), 시나리오 6 (살 차 기준이 정해진 사용자) |
 | `recommend.py` (추천, 피드백) | 오케스트레이터가 모은 대화로 TOP5를 만듦. 순서는 니즈 분석 → 재무 → 모델 선정(SQL 에이전트의 제원 조회와 리뷰 참고) → SQL 에이전트(매물 조회) → 점수 계산 → 딜러. 재무의 결과가 예산 무리이면 딜러까지 가지 않고 오케스트레이터가 사용자에게 선택을 물음. 재추천일 때는 거절한 매물을 결과에서 뺌 | 대화 → TOP5 + 추천 이유 | 시나리오 1 (뭘 살지 모르는 사용자의 첫 대화), 시나리오 2 (마음에 안 들 때), 시나리오 3 (예산이 무리일 때) |
 
-## 6. preprocess
+## 7. scripts/preprocess (일회성)
 
-전처리는 수집 결과를 System이 읽는 데이터로 바꾼다. 사용자 요청을 처리할 때가 아니라 수집 후에 따로 실행한다. 만드는 데이터는 `project.md`의 "데이터" 상자에 있는 "매물 DB (통합)", "제원 DB", "리뷰 벡터 인덱스"다. 파일마다 하는 일은 표 7과 같다.
+전처리는 수집 결과를 System이 읽는 데이터로 바꾼다. 사용자 요청을 처리할 때가 아니라 수집 후에 사람이 따로 실행하므로 System이 아니라 `scripts/preprocess/`에 둔다. 만드는 DB의 표·열은 `backend.db`의 정의를 import해 그대로 따른다. 만드는 데이터는 `project.md`의 "데이터" 상자에 있는 "매물 DB (통합)", "제원 DB", "리뷰 벡터 인덱스"다. 파일마다 하는 일은 표 8과 같다.
 
-표 7. preprocess의 파일
+표 8. preprocess의 파일
 
 | 파일 | 하는 일 | 입력 → 출력 | 예 |
 |---|---|---|---|
@@ -167,24 +183,25 @@ Pipeline은 Agent와 도구를 정해진 순서로 호출한다. `agent-design.m
 
 ### 특이사항
 
-- 작성일 기준 리뷰·커뮤니티 글을 모으는 수집 Script는 `scripts/crawl_bobaedream.py` 하나임
+- 리뷰·커뮤니티 수집은 `crawl_bobaedream.py`, `crawl_youtube.py`, `crawl_clien.py`, `crawl_test_drive.py`에서 출처별로 실행함 ([crawler.md](crawler.md))
 - `sql_agent.py`가 쓰는 SQL은 이 묶음이 만든 표를 조회함. 값의 표기와 모델명이 `normalize.py`와 `car_models.py`에서 통일되어 있어야 조건이 맞게 걸림
 
 ### 미정 사항
 
 - `normalize.py`: 출처마다 다른 사고 여부를 하나로 맞추는 기준
 - `fair_price.py`: 적정가를 계산하는 방법
-- 전처리 결과의 저장 형식과 `data/` 아래 경로
+- DB 형식(SQLite 등)과 `data/` 아래 저장 경로
 
-## 7. 공통 파일
+## 8. 공통 파일
 
-네 묶음이 함께 쓰는 파일이다. 표 8과 같다.
+`backend/` 바로 아래에 두고 여러 묶음이 함께 쓰는 파일이다. 표 9와 같다.
 
-표 8. 공통 파일
+표 9. 공통 파일
 
 | 파일 | 하는 일 | 쓰는 곳 |
 |---|---|---|
-| `schemas.py` | 여러 묶음이 주고받는 데이터 형식을 정의함. `Listing`은 매물 한 대, `CarModel`은 모델 하나의 차종과 제원, `Needs`는 필수 조건 · 모델 수준 니즈 · 매물 수준 니즈 | 네 묶음 전부 |
-| `session.py` | 사용자마다의 대화 상태를 저장하고 불러옴: 대화 내용, 현재 니즈, SQL 에이전트가 만든 SQL, 보여준 TOP5, 거절한 매물. `project.md`의 "프로필 · 대화 · 피드백"에 해당함 | `pipelines/` |
+| `db.py` | 매물 DB와 제원 DB의 표·열 정의, DB 연결, 조회 함수를 둠. 읽기 전용이며 SELECT만 실행함 | `api/listings.py`, `agents/search/sql_agent.py`, `scripts/preprocess/` (표 정의만) |
+| `schemas.py` | 여러 묶음이 주고받는 데이터 형식을 정의함. `Listing`은 매물 한 대, `CarModel`은 모델 하나의 차종과 제원, `Needs`는 필수 조건 · 모델 수준 니즈 · 매물 수준 니즈. API의 요청·응답 형식도 둠 | 네 묶음 전부 |
+| `session.py` | 사용자마다의 대화 상태를 저장하고 불러옴: 대화 내용, 현재 니즈, SQL 에이전트가 만든 SQL, 보여준 TOP5, 거절한 매물. 세션 ID로 사용자를 구분함. `project.md`의 "프로필 · 대화 · 피드백"에 해당함 | `api/`, `pipelines/` |
 | `llm.py` | LLM을 호출하는 함수를 둠 | `agents/` |
 | `config.py` | 데이터 경로와 상수(상위 매물 수 등)를 둠 | 네 묶음 전부 |
