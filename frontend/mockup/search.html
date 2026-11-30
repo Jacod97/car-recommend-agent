@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self' http://localhost:8000">
   <title>내차사기 · 차 뭐사징?</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -20,7 +20,7 @@
     </nav>
     <label class="search-box">
       <svg class="search-icon" aria-hidden="true"><use href="#search-icon"></use></svg>
-      <input id="search-input" type="search" placeholder="모델명으로 찾기 (예: 쏘렌토, 그랜저)" autocomplete="off">
+      <input id="search-input" type="search" placeholder="모델명 검색" autocomplete="off">
     </label>
   </header>
 
@@ -169,7 +169,6 @@
   </dialog>
 
   <script src="common.js"></script>
-  <script src="mock-data.js"></script>
   <script src="search.js"></script>
 </body>
 </html>

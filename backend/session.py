@@ -22,8 +22,14 @@ class Session:
     active_recommendations: list = field(default_factory=list)
     needs: dict | None = None                         # 마지막 니즈 (schemas.Needs)
     finance: dict | None = None                       # 마지막 재무 결과
-    sql: dict = field(default_factory=dict)           # 니즈가 같으면 같은 SQL을 다시 쓰려고 저장 {니즈 키: SQL}
+    sql: dict = field(default_factory=dict)           # 필수 조건이 같으면 같은 SQL을 다시 쓰려고 저장 {필수 조건: WHERE 절}
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    listener: object = field(default=None, repr=False)  # 진행 단계를 받는 함수 (POST /chat/stream)
+
+    def progress(self, text):
+        """지금 하는 일을 화면에 알린다."""
+        if self.listener:
+            self.listener(text)
 
     def summary(self):
         return {"session_id": self.session_id, "title": self.title, "updated_at": self.updated_at}

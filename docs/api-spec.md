@@ -53,7 +53,7 @@ GET /listings?brand=기아&model=기아:쏘렌토&year_min=2021&price_max=3500&s
 | `limit`, `offset` | 정수 | 응답에 적용한 페이지 크기와 시작 위치 |
 | `facets` | 객체, 선택 | `include_facets=true`로 요청하면 포함 |
 
-`facets`에는 `brands`, `models`, `body_types`, `fuels`, `accidents`, `sources` 배열과 `years`(정수 배열)를 담는다. `years` 외의 선택지는 `{ "value": "기아", "label": "기아", "count": 42 }` 형태이며 대수는 현재 통합 목록 전체를 기준으로 센다. `models` 원소에는 `brand`가 추가된다. 예를 들어 `value`는 `기아:쏘렌토`, `label`은 `쏘렌토`다.
+`facets`에는 `brands`, `models`, `body_types`, `fuels`, `accidents`, `sources` 배열과 `years`(정수 배열)를 담는다. `years` 외의 선택지는 `{ "value": "기아", "label": "기아", "count": 42 }` 형태이며 대수는 현재 통합 목록 전체를 기준으로 센다. `models` 원소에는 `brand`, `body_type`, `year_min`, `year_max`, `avg_price`(만원)가 추가된다. 예를 들어 `value`는 `기아:쏘렌토`, `label`은 `쏘렌토`다.
 
 ```json
 {
@@ -74,7 +74,8 @@ GET /listings?brand=기아&model=기아:쏘렌토&year_min=2021&price_max=3500&s
       "accident": "no_accident",
       "first_seen_on": "2026-11-29",
       "url": "https://www.kcar.com/bc/detail/carInfoDtl?i_sCarCd=EC00000001",
-      "image_url": null
+      "image_url": null,
+      "image_type": null
     }
   ],
   "total": 14,
@@ -182,6 +183,18 @@ GET /listings?brand=기아&model=기아:쏘렌토&year_min=2021&price_max=3500&s
 | `409` | `TURN_IN_PROGRESS` | 같은 상담의 직전 메시지를 처리 중 |
 | `503` | `SERVICE_UNAVAILABLE` | 매물 DB 또는 이번 턴에 필요한 에이전트를 일시적으로 사용할 수 없음 |
 | `500` | `INTERNAL_ERROR` | 예상하지 못한 서버 오류 |
+
+## `POST /chat/stream`
+
+`POST /chat`과 요청·처리·오류가 같다. 응답은 `text/event-stream`이며 에이전트가 지금 하는 일을 먼저 보내고 마지막에 답변을 보낸다. 화면은 답을 기다리는 동안 진행 단계를 보여 준다.
+
+| 이벤트 | `data` |
+|---|---|
+| `progress` | `{ "text": "후보 모델을 선정하고 있습니다" }`. 단계마다 한 번 |
+| `reply` | `POST /chat`의 `200` 응답 본문과 같음. 마지막 이벤트 |
+| `error` | 오류 본문. 처리 중 실패하면 `reply` 대신 마지막에 보냄 |
+
+요청 검사 오류(`422`, `404`, `409`)는 스트림을 열기 전에 일반 오류 응답으로 보낸다.
 
 ## `GET /chat/sessions`
 
@@ -334,7 +347,9 @@ GET /chat/sessions/b9bfc6d5-fc77-45e3-9ced-9e52099d0564
 | `price`, `previous_price` | 숫자 또는 `null` | 현재가와 판매처 표기 또는 이전 수집에서 확인한 가격 |
 | `accident` | 열거형 또는 `null` | `no_accident`, `simple_repair`, `accident` 중 하나 |
 | `first_seen_on` | 날짜 문자열 또는 `null` | 통합 데이터에서 처음 확인한 날짜 |
-| `url`, `image_url` | 문자열 또는 `null` | 판매처 매물 주소와 표시 가능한 사진 주소 |
+| `color` | 문자열 또는 `null` | 대표 색: 흰색, 검정, 회색, 은색, 남색, 파랑, 빨강. 판매처 색 이름을 묶은 값 |
+| `url`, `image_url` | 문자열 또는 `null` | 판매처 매물 주소와 표시할 이미지 주소. 이미지는 매물 사진, 없으면 같은 모델·색의 대표 이미지(`/images/models/...`) |
+| `image_type` | `photo`, `model`, `null` | `photo`는 실제 매물 사진, `model`은 모델 대표 이미지(화면에 "대표 이미지"로 표시) |
 
 #### `Profile`
 
@@ -346,8 +361,9 @@ GET /chat/sessions/b9bfc6d5-fc77-45e3-9ced-9e52099d0564
 | `annual_salary` | 0 이상 숫자 또는 `null` | 연봉 |
 | `fixed_expense_monthly` | 0 이상 숫자 또는 `null` | 월 고정 지출 (월세·통신비 등) |
 | `cash` | 0 이상 숫자 또는 `null` | 차에 쓸 수 있는 현금(선수금). 차값과의 차액은 할부로 계산한다 |
-| `car_types` | 열거형 배열 | `light`(경차), `sedan`(세단), `suv`(SUV). 빈 배열이면 상관없음 |
-| `usages` | 열거형 배열 | `commute`(출퇴근), `weekend`(주말·나들이), `family`(가족 태우기), `long_distance`(장거리) |
+| `car_types` | 열거형 배열 | `light`(경차), `sedan`(세단), `suv`(SUV). 빈 배열이면 전체 |
+| `usages` | 열거형 배열 | `commute`(출퇴근), `weekend`(주말 여가), `family`(가족 이동), `long_distance`(장거리 운행) |
+| `age_group` | 열거형 또는 `null` | `20s`, `30s`, `40s`, `50s`, `60s`(60대 이상). 니즈 분석이 모델 수준 니즈에 참고로 반영 |
 
 #### `SessionSummary`
 
@@ -368,7 +384,7 @@ GET /chat/sessions/b9bfc6d5-fc77-45e3-9ced-9e52099d0564
 | 필드 | 형식 | 설명 |
 |---|---|---|
 | `type` | 열거형 | `clarification`(추가 질문 또는 예산 조정 확인), `answer`(매물·모델 정보), `recommendation`(순위가 매겨진 매물 제안) |
-| `recommendations` | [`Recommendation`](#recommendation) 배열 | 추천 순위순 최대 5대. 같은 제조사·모델 조합은 최대 2대까지 포함한다 |
+| `recommendations` | [`Recommendation`](#recommendation) 배열 | 추천 순위순 최대 5대. 같은 모델은 최대 2대까지 포함한다. 단, 조건에 맞는 모델이 1~2개뿐이면 5대를 채울 만큼 늘린다 |
 | `citations` | 객체 배열 | 실제 참고한 자료의 `title`, `source`, `url`(모두 문자열) |
 
 추천 턴에서 조건을 만족하는 매물이 없으면 `type: "recommendation"`, `recommendations: []`를 반환하고 `text`에 이유를 담는다.

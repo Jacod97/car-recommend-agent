@@ -1,5 +1,6 @@
 """점수 계산: 매물 수준 니즈에 가까운 순으로 매물을 줄 세운다. LLM 없이 코드로 계산해서 같은 입력이면 같은 결과가 나온다."""
 
+import math
 from collections import Counter
 
 from backend.config import PER_MODEL_TOP, TOP_N
@@ -46,7 +47,8 @@ def components(row, needs, years):
 
 
 def rank(rows, needs):
-    """rows: SQL 결과(매물 dict 목록), needs: schemas.Needs(dict). 점수 상위 TOP_N대를 모델마다 PER_MODEL_TOP대까지 고른다."""
+    """rows: SQL 결과(매물 dict 목록), needs: schemas.Needs(dict). 점수 상위 TOP_N대를 모델마다 PER_MODEL_TOP대까지 고른다.
+    모델이 적으면(사용자가 모델을 정한 경우 등) 모델마다 더 많이 넘겨 TOP_N대를 채운다."""
     rejected = set(needs["rejected"])
     rows = [r for r in rows if f"{r['source']}:{r['id']}" not in rejected]
     if not rows:
@@ -59,9 +61,10 @@ def rank(rows, needs):
         r["score"] = round(sum(weights[k] * v for k, v in r["scores"].items()) / total_weight, 4)
     rows.sort(key=lambda r: (-r["score"], r["source"], r["id"]))
 
+    model_max = max(PER_MODEL_TOP, math.ceil(TOP_N / len({r["model_group"] for r in rows})))
     picked, per_model = [], Counter()
     for r in rows:
-        if per_model[r["model_group"]] < PER_MODEL_TOP:
+        if per_model[r["model_group"]] < model_max:
             picked.append(r)
             per_model[r["model_group"]] += 1
         if len(picked) == TOP_N:

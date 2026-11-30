@@ -2,15 +2,19 @@
 
 import re
 import sqlite3
+from functools import cache
+from urllib.parse import quote
 
-from backend.config import DB_PATH
+from backend.config import DB_PATH, MODEL_IMAGE_DIR
 
 # 매물 표. scripts/preprocess/build.py가 data/cars_clean.csv로 만든다
 LISTINGS_SCHEMA = """
 CREATE TABLE listings (
     source TEXT NOT NULL,          -- hyundai, kia, heydealer, encar, kcar
     id TEXT NOT NULL,              -- 판매처 매물 ID
-    brand TEXT, model TEXT, trim TEXT, name TEXT,
+    brand TEXT, model TEXT,
+    trim TEXT,                     -- 판매처마다 다름. 엔진(1.6 터보)만 있는 매물이 많고 등급(익스클루시브 등)은 name에 있음
+    name TEXT,                     -- 판매처 표시 이름: 세대, 연료, 엔진, 트림 등급이 들어 있음
     model_group TEXT,              -- 모델 (쏘렌토, 그랜저 등)
     generation TEXT,               -- 세대+페이스리프트 (더 뉴 쏘렌토 (MQ4) 등)
     body TEXT,                     -- 경차, 소형차, 준중형차, 중형차, 대형차, SUV, RV, 스포츠카
@@ -34,7 +38,7 @@ ACCIDENT_CODES = {"완전무사고": "no_accident", "단순교환무사고": "si
 ACCIDENT_NAMES = {code: name for name, code in ACCIDENT_CODES.items()}
 
 SORTS = {
-    "recent": "first_seen_on IS NULL, first_seen_on DESC",
+    "recent": "first_seen_on IS NULL, first_seen_on DESC, image_url IS NULL",  # 같은 날 들어온 매물은 사진 있는 것부터
     "price_asc": "price IS NULL, price ASC",
     "price_desc": "price IS NULL, price DESC",
     "year_desc": "year IS NULL, year DESC, mileage ASC",
@@ -58,8 +62,47 @@ def select(sql, params=()):
         return [dict(row) for row in con.execute(sql, params)]
 
 
+# 색상 이름 → 대표 색. 화면의 차 그림 색과 모델 대표 이미지를 고를 때 쓴다. 앞에서부터 찾는다
+COLOR_GROUPS = [
+    ("검정", ["검정", "블랙", "흑"]),
+    ("회색", ["쥐색", "회색", "그레이", "그라파이트", "건메탈"]),
+    ("은색", ["은색", "실버"]),
+    ("남색", ["남색", "네이비"]),
+    ("파랑", ["청색", "블루", "파랑", "하늘"]),
+    ("빨강", ["빨강", "레드", "적색", "와인"]),
+    ("흰색", ["흰", "화이트", "백색", "진주", "펄"]),
+]
+
+
+def color_group(color):
+    for group, words in COLOR_GROUPS:
+        if color and any(word in color for word in words):
+            return group
+    return None
+
+
+@cache
+def model_images():
+    """{파일 이름(확장자 제외): 파일 이름}. 서버를 켤 때 한 번 읽는다."""
+    if not MODEL_IMAGE_DIR.exists():
+        return {}
+    return {p.stem: p.name for p in MODEL_IMAGE_DIR.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")}
+
+
+def listing_image(row, color):
+    """(이미지 주소, 종류). 매물 사진 → 같은 모델·색 대표 이미지 → 같은 모델 대표 이미지 순."""
+    if row["image_url"]:
+        return row["image_url"], "photo"
+    for stem in [f"{row['brand']}_{row['model_group']}_{color}", f"{row['brand']}_{row['model_group']}"]:
+        if name := model_images().get(stem):
+            return f"/images/models/{quote(name)}", "model"
+    return None, None
+
+
 def to_listing(row):
     """DB 행 → API Listing."""
+    color = color_group(row["color"])
+    image_url, image_type = listing_image(row, color)
     return {
         "source": row["source"],
         "id": row["id"],
@@ -74,9 +117,11 @@ def to_listing(row):
         "price": row["price"],
         "previous_price": row["previous_price"],
         "accident": ACCIDENT_CODES.get(row["accident"]),
+        "color": color,
         "first_seen_on": row["first_seen_on"],
         "url": row["url"],
-        "image_url": row["image_url"],
+        "image_url": image_url,
+        "image_type": image_type,
     }
 
 
@@ -144,11 +189,13 @@ def facets():
         rows = select(f"SELECT {column} AS v, COUNT(*) AS n FROM listings WHERE {column} IS NOT NULL GROUP BY {column} ORDER BY n DESC")
         return [{"value": r["v"], "label": r["v"], "count": r["n"]} for r in rows]
 
-    models = select("SELECT brand, model_group, COUNT(*) AS n FROM listings WHERE model_group IS NOT NULL GROUP BY brand, model_group ORDER BY n DESC")
+    models = select("SELECT brand, model_group, COUNT(*) AS n, MAX(body) AS body, MIN(year) AS y0, MAX(year) AS y1, AVG(price) AS p "
+                    "FROM listings WHERE model_group IS NOT NULL GROUP BY brand, model_group ORDER BY n DESC")
     accidents = select("SELECT accident, COUNT(*) AS n FROM listings WHERE accident IS NOT NULL GROUP BY accident")
     return {
         "brands": count("brand"),
-        "models": [{"value": f"{r['brand']}:{r['model_group']}", "label": r["model_group"], "brand": r["brand"], "count": r["n"]} for r in models],
+        "models": [{"value": f"{r['brand']}:{r['model_group']}", "label": r["model_group"], "brand": r["brand"], "count": r["n"],
+                    "body_type": r["body"], "year_min": r["y0"], "year_max": r["y1"], "avg_price": round(r["p"] or 0)} for r in models],
         "body_types": count("body"),
         "fuels": count("fuel"),
         "accidents": [{"value": ACCIDENT_CODES[r["accident"]], "label": r["accident"], "count": r["n"]} for r in accidents],
@@ -157,10 +204,16 @@ def facets():
     }
 
 
-def model_catalog():
-    """모델 선정에 주는 모델 목록: 모델마다 차종, 매물 수, 가격 범위."""
-    return select("""
+def model_catalog(filters=None, price_limit=None):
+    """모델 선정에 주는 모델 목록: 화면 필터와 가격 상한 안에서 모델마다 차종, 매물 수, 가격 범위."""
+    where, params = filter_where(filters) if filters else ("", [])
+    parts = [where[len(" WHERE "):]] if where else []
+    parts.append("model_group IS NOT NULL")
+    if price_limit:
+        parts.append("price <= ?")
+        params.append(price_limit)
+    return select(f"""
         SELECT brand, model_group, MAX(body) AS body, COUNT(*) AS n,
                CAST(MIN(price) AS INT) AS price_min, CAST(AVG(price) AS INT) AS price_avg, MIN(year) AS year_min, MAX(year) AS year_max
-        FROM listings WHERE model_group IS NOT NULL GROUP BY brand, model_group ORDER BY n DESC
-    """)
+        FROM listings WHERE {" AND ".join(parts)} GROUP BY brand, model_group ORDER BY n DESC
+    """, params)

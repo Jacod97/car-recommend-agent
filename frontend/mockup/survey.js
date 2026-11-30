@@ -3,8 +3,6 @@
 //   survey.html?message=...        홈에서 쓴 메시지를 설문 뒤 상담으로 넘긴다
 //   survey.html?price=2700&...     "설문 수정"에서 이전 답을 채워서 연다
 
-const PRICE_PRESETS = [1000, 1500, 2000, 2500, 3000, 4000];
-
 const parameters = new URLSearchParams(window.location.search);
 const survey = surveyFromParameters(parameters);
 const passThrough = Object.fromEntries([...parameters].filter(([key]) => !SURVEY_KEYS.includes(key)));
@@ -24,19 +22,7 @@ function createOption(label, isPressed, onClick) {
   return button;
 }
 
-function renderPricePresets() {
-  const price = readNumber(numberInputs.price);
-  document.getElementById("price-presets").replaceChildren(
-    ...PRICE_PRESETS.map((value) =>
-      createOption(`${formatPrice(value)}만원`, price === value, () => {
-        numberInputs.price.value = value;
-        renderPricePresets();
-      }),
-    ),
-  );
-}
-
-// 차종: "상관없음"은 아무것도 고르지 않은 상태다
+// 차종: "전체"는 아무것도 고르지 않은 상태다
 function renderCarTypes() {
   const options = Object.keys(SURVEY_CAR_TYPES).map((type) =>
     createOption(type, survey.carTypes.has(type), () => {
@@ -46,12 +32,23 @@ function renderCarTypes() {
     }),
   );
   options.push(
-    createOption("상관없음", survey.carTypes.size === 0, () => {
+    createOption("전체", survey.carTypes.size === 0, () => {
       survey.carTypes.clear();
       renderCarTypes();
     }),
   );
   document.getElementById("car-type-options").replaceChildren(...options);
+}
+
+function renderAgeGroups() {
+  document.getElementById("age-options").replaceChildren(
+    ...Object.keys(SURVEY_AGE_GROUPS).map((ageGroup) =>
+      createOption(ageGroup, survey.ageGroup === ageGroup, () => {
+        survey.ageGroup = survey.ageGroup === ageGroup ? null : ageGroup;
+        renderAgeGroups();
+      }),
+    ),
+  );
 }
 
 function renderUsages() {
@@ -82,7 +79,6 @@ function goToChat(answered) {
 for (const [key, input] of Object.entries(numberInputs)) {
   if (survey[key] !== null) input.value = survey[key];
 }
-numberInputs.price.addEventListener("input", renderPricePresets);
 
 document.getElementById("survey-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -91,6 +87,6 @@ document.getElementById("survey-form").addEventListener("submit", (event) => {
 document.getElementById("skip-button").addEventListener("click", () => goToChat(false));
 
 setupHeaderSearch();
-renderPricePresets();
+renderAgeGroups();
 renderCarTypes();
 renderUsages();

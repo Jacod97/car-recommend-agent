@@ -1,12 +1,13 @@
 const BUDGET_STEPS = [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 5000, 6000, 8000];
-const BODY_TYPES = ["경차", "준중형", "중형", "대형", "SUV", "RV"];
+const BODY_TYPES = ["경차", "소형차", "준중형차", "중형차", "대형차", "SUV", "RV"];
+const LATEST_MODEL_YEAR = new Date().getFullYear() - 1;
 const ROW_LISTING_COUNT = 12;
 const POPULAR_MODEL_COUNT = 10;
 
 const MODEL_TAB_GROUPS = {
   전체: null,
-  "경차·준중형": ["경차", "준중형"],
-  "중형·대형": ["중형", "대형"],
+  "경차·준중형": ["경차", "소형차", "준중형차"],
+  "중형·대형": ["중형차", "대형차"],
   "SUV·RV": ["SUV", "RV"],
 };
 
@@ -88,18 +89,17 @@ function addOption(select, value, label) {
 
 // 상단 검색 카드
 
+let facets = { models: [] };
+
 function fillMakerOptions() {
-  const makers = [...new Set(LISTINGS.map((listing) => listing.maker))];
-  for (const maker of makers) addOption(elements.makerSelect, maker, maker);
+  for (const maker of FILTER_CHOICES.maker) addOption(elements.makerSelect, maker, maker);
 }
 
 function fillModelOptions() {
   elements.modelSelect.replaceChildren();
   addOption(elements.modelSelect, "", "모델 전체");
   const models = [
-    ...new Set(
-      LISTINGS.filter((listing) => !heroState.maker || listing.maker === heroState.maker).map((listing) => listing.model),
-    ),
+    ...new Set(facets.models.filter((item) => !heroState.maker || item.brand === heroState.maker).map((item) => item.label)),
   ].sort((first, second) => first.localeCompare(second, "ko"));
   for (const model of models) addOption(elements.modelSelect, model, model);
 }
@@ -135,21 +135,6 @@ function selectTab(tabName) {
   updateHeroCount();
 }
 
-function heroMatches(listing) {
-  if (heroState.activeTab === "model") {
-    if (heroState.maker && listing.maker !== heroState.maker) return false;
-    if (heroState.model && listing.model !== heroState.model) return false;
-  }
-  if (heroState.activeTab === "budget") {
-    if (heroState.budgetMinimum !== null && listing.price < heroState.budgetMinimum) return false;
-    if (heroState.budgetMaximum !== null && listing.price > heroState.budgetMaximum) return false;
-  }
-  if (heroState.activeTab === "bodyType") {
-    if (heroState.bodyTypes.size > 0 && !heroState.bodyTypes.has(listing.bodyType)) return false;
-  }
-  return true;
-}
-
 function heroParameters() {
   if (heroState.activeTab === "model") return { maker: heroState.maker, model: heroState.model };
   if (heroState.activeTab === "budget") {
@@ -158,10 +143,19 @@ function heroParameters() {
   return { bodyType: [...heroState.bodyTypes].join(",") };
 }
 
-function updateHeroCount() {
-  const count = LISTINGS.filter(heroMatches).length;
-  elements.heroSearchCount.textContent = formatPrice(count);
-  elements.heroSearchButton.disabled = count === 0;
+let heroRequestId = 0; // 늦게 온 이전 응답은 버린다
+
+async function updateHeroCount() {
+  const id = ++heroRequestId;
+  const entries = Object.entries(heroParameters()).filter(([, value]) => value !== "" && value !== null && value !== undefined);
+  try {
+    const { total } = await fetchListings(filtersFromParameters(new URLSearchParams(entries)), "recent", 1);
+    if (id !== heroRequestId) return;
+    elements.heroSearchCount.textContent = formatPrice(total);
+    elements.heroSearchButton.disabled = total === 0;
+  } catch {
+    if (id === heroRequestId) elements.heroSearchCount.textContent = "-";
+  }
 }
 
 function readSelectNumber(select) {
@@ -195,7 +189,7 @@ function renderThemes() {
 // 매물 가로 목록
 
 function renderCardRow(container, listings) {
-  container.replaceChildren(...listings.map(createListingCard));
+  container.replaceChildren(...listings.map((listing) => createListingCard(listing)));
 }
 
 function renderScrollButtons() {
@@ -219,31 +213,17 @@ function renderScrollButtons() {
 
 // 인기 모델
 
+// 매물 DB의 모델별 대수·연식·평균가 (대수 많은 순)
 function summarizeModels() {
-  const groups = new Map();
-  for (const listing of LISTINGS) {
-    const key = `${listing.maker} ${listing.model}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(listing);
-  }
-
-  return [...groups.values()]
-    .map((listings) => {
-      const prices = listings.map((listing) => listing.price);
-      const years = listings.map((listing) => listing.year);
-      const averagePrice = prices.reduce((total, price) => total + price, 0) / prices.length;
-      return {
-        maker: listings[0].maker,
-        model: listings[0].model,
-        bodyType: listings[0].bodyType,
-        color: listings[0].color,
-        count: listings.length,
-        yearMinimum: Math.min(...years),
-        yearMaximum: Math.max(...years),
-        averagePrice: Math.round(averagePrice / 10) * 10,
-      };
-    })
-    .sort((first, second) => second.count - first.count || second.averagePrice - first.averagePrice);
+  return facets.models.map((item) => ({
+    maker: item.brand,
+    model: item.label,
+    bodyType: item.body_type,
+    count: item.count,
+    yearMinimum: item.year_min,
+    yearMaximum: item.year_max,
+    averagePrice: Math.round(item.avg_price / 10) * 10,
+  }));
 }
 
 function renderModelTabs(modelSummaries) {
@@ -348,28 +328,36 @@ elements.agentForm.addEventListener("submit", (event) => {
 
 // 시작
 
-elements.totalCount.textContent = formatPrice(LISTINGS.length);
-fillMakerOptions();
-fillModelOptions();
 fillBudgetOptions();
 renderBodyTypeChips();
-updateHeroCount();
 renderAgentSuggestions();
 renderThemes();
-
-renderCardRow(
-  elements.newListings,
-  [...LISTINGS].sort((first, second) => first.daysListed - second.daysListed).slice(0, ROW_LISTING_COUNT),
-);
-renderCardRow(
-  elements.priceDropListings,
-  LISTINGS.filter((listing) => listing.previousPrice)
-    .sort((first, second) => second.previousPrice - second.price - (first.previousPrice - first.price))
-    .slice(0, ROW_LISTING_COUNT),
-);
 renderScrollButtons();
-
-const modelSummaries = summarizeModels();
-renderModelTabs(modelSummaries);
-renderModelGrid(modelSummaries, null);
 renderReviews();
+
+async function start() {
+  const loaded = await loadFacets();
+  facets = loaded.facets;
+  elements.totalCount.textContent = formatPrice(loaded.total);
+  fillMakerOptions();
+  fillModelOptions();
+  updateHeroCount();
+
+  const modelSummaries = summarizeModels();
+  renderModelTabs(modelSummaries);
+  renderModelGrid(modelSummaries, null);
+
+  const priceDrop = createEmptyFilters();
+  priceDrop.priceDropOnly = true;
+  const [recent, dropped] = await Promise.all([
+    fetchListings(createEmptyFilters(), "recent", ROW_LISTING_COUNT),
+    fetchListings(priceDrop, "recent", ROW_LISTING_COUNT),
+  ]);
+  renderCardRow(elements.newListings, recent.items);
+  renderCardRow(elements.priceDropListings, dropped.items);
+}
+
+start().catch((error) => {
+  elements.totalCount.textContent = "-";
+  elements.newListings.replaceChildren(createElement("p", "load-error", error.message));
+});

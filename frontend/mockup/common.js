@@ -5,12 +5,14 @@ const SOURCE_LABELS = {
   kia: "기아 인증중고차",
   heydealer: "헤이딜러",
   kcar: "케이카",
+  encar: "엔카",
 };
 
 const ACCIDENT_CLASSES = {
   무사고: "accident-good",
   단순교환: "accident-caution",
   사고: "accident-danger",
+  "정보 없음": "accident-caution",
 };
 
 const COLOR_CLASSES = {
@@ -112,10 +114,11 @@ document.body.insertAdjacentHTML("afterbegin", SYMBOL_LIBRARY);
 // 표시 형식
 
 function formatPrice(price) {
-  return price.toLocaleString("ko-KR");
+  return price === null || price === undefined ? "-" : Math.round(price).toLocaleString("ko-KR");
 }
 
 function formatMileage(mileage) {
+  if (mileage === null || mileage === undefined) return "주행거리 정보 없음";
   if (mileage < 10000) return `${mileage.toLocaleString("ko-KR")}km`;
   const tenThousands = (mileage / 10000).toFixed(1).replace(/\.0$/, "");
   return `${tenThousands}만km`;
@@ -136,11 +139,12 @@ function pageUrl(page, parameters = {}) {
 const FILTER_SET_KEYS = ["source", "maker", "model", "bodyType", "fuel", "accident"];
 const FILTER_NUMBER_KEYS = ["priceMinimum", "priceMaximum", "yearMinimum", "yearMaximum", "mileageMaximum"];
 
+// 제조사·차종·연료·판매처는 loadFacets가 매물 DB 기준으로 채운다
 const FILTER_CHOICES = {
   source: Object.keys(SOURCE_LABELS),
-  maker: ["현대", "기아", "제네시스"],
-  bodyType: ["경차", "준중형", "중형", "대형", "SUV", "RV"],
-  fuel: ["가솔린", "디젤", "하이브리드", "전기", "LPG"],
+  maker: [],
+  bodyType: [],
+  fuel: [],
   accident: ["무사고", "단순교환", "사고"],
 };
 
@@ -191,34 +195,7 @@ function hasFilters(filters) {
 }
 
 function makerOfModel(model) {
-  return LISTINGS.find((listing) => listing.model === model)?.maker;
-}
-
-// 모델은 같은 제조사 안에서만 좁힌다.
-// 예: 제조사 현대·기아 + 모델 쏘렌토 → 기아는 쏘렌토만, 현대는 전체
-function matchesModel(listing, filters) {
-  const models = filters.selected.model;
-  if (models.size === 0 || models.has(listing.model)) return true;
-  const makersWithSelectedModel = new Set([...models].map(makerOfModel));
-  return filters.selected.maker.size > 0 && !makersWithSelectedModel.has(listing.maker);
-}
-
-function matchesFilters(listing, filters) {
-  for (const key of FILTER_SET_KEYS) {
-    if (key === "model") continue;
-    const values = filters.selected[key];
-    if (values.size > 0 && !values.has(listing[key])) return false;
-  }
-  if (!matchesModel(listing, filters)) return false;
-  const searchText = normalizeText(filters.searchText);
-  if (searchText && !normalizeText(`${listing.maker}${listing.model}${listing.trim}`).includes(searchText)) return false;
-  if (filters.priceMinimum !== null && listing.price < filters.priceMinimum) return false;
-  if (filters.priceMaximum !== null && listing.price > filters.priceMaximum) return false;
-  if (filters.yearMinimum !== null && listing.year < filters.yearMinimum) return false;
-  if (filters.yearMaximum !== null && listing.year > filters.yearMaximum) return false;
-  if (filters.mileageMaximum !== null && listing.mileage > filters.mileageMaximum) return false;
-  if (filters.priceDropOnly && !listing.previousPrice) return false;
-  return true;
+  return MODEL_MAKERS[model];
 }
 
 function rangeLabel(minimum, maximum, format) {
@@ -308,15 +285,36 @@ function createCarImage(colorName, className) {
   return svg;
 }
 
+// 매물 사진(없으면 모델 대표 이미지)을 보여 준다. 둘 다 없거나 못 불러오면 차 그림으로 대신한다
+function createListingVisual(listing, container) {
+  const car = createCarImage(listing.color, "listing-car");
+  if (!listing.imageUrl) return car;
+  const photo = document.createElement("img");
+  photo.className = "listing-photo";
+  photo.src = listing.imageUrl;
+  photo.alt = `${listing.maker} ${listing.model}`;
+  photo.loading = "lazy";
+  photo.referrerPolicy = "no-referrer";
+  container.classList.add("has-photo");
+  if (listing.imageType === "model") container.classList.add("is-model");
+  photo.addEventListener("error", () => {
+    container.classList.remove("has-photo");
+    container.querySelector(".image-type-badge")?.remove();
+    photo.replaceWith(car);
+  });
+  return photo;
+}
+
 // rank가 있으면 추천 순위 배지를 붙인다
 function createListingCard(listing, rank) {
   const card = createElement("article", "listing-card");
 
   const image = createElement("div", "listing-image");
   image.append(
-    createCarImage(listing.color, "listing-car"),
+    createListingVisual(listing, image),
     createElement("span", `source-badge source-${listing.source}`, SOURCE_LABELS[listing.source]),
   );
+  if (listing.imageUrl && listing.imageType === "model") image.append(createElement("span", "image-type-badge", "대표 이미지"));
   if (rank) image.append(createElement("span", "rank-badge", `추천 ${rank}`));
 
   const priceBox = createElement("div", "listing-price-box");
@@ -368,9 +366,11 @@ function setupHeaderSearch(onSubmit) {
 
 const PRICE_SEARCH_RATIO = 1.2; // 희망 가격의 1.2배까지 찾는다
 const SURVEY_NUMBER_KEYS = ["price", "salary", "fixedExpense", "cash"];
-const SURVEY_CAR_TYPES = { 경차: ["경차"], 세단: ["준중형", "중형", "대형"], SUV: ["SUV"] };
-const SURVEY_USAGES = ["출퇴근", "주말·나들이", "가족 태우기", "장거리"];
-const SURVEY_KEYS = [...SURVEY_NUMBER_KEYS, "carType", "usage", "survey"];
+const SURVEY_CAR_TYPES = { 경차: "light", 세단: "sedan", SUV: "suv" }; // 화면 이름 → API 값
+const SURVEY_USAGE_CODES = { 출퇴근: "commute", "주말 여가": "weekend", "가족 이동": "family", "장거리 운행": "long_distance" };
+const SURVEY_USAGES = Object.keys(SURVEY_USAGE_CODES);
+const SURVEY_AGE_GROUPS = { "20대": "20s", "30대": "30s", "40대": "40s", "50대": "50s", "60대 이상": "60s" };
+const SURVEY_KEYS = [...SURVEY_NUMBER_KEYS, "carType", "usage", "age", "survey"];
 
 function surveyFromParameters(parameters) {
   const survey = { carTypes: new Set(), usages: new Set() };
@@ -384,6 +384,7 @@ function surveyFromParameters(parameters) {
   for (const value of (parameters.get("usage") ?? "").split(",")) {
     if (SURVEY_USAGES.includes(value)) survey.usages.add(value);
   }
+  survey.ageGroup = SURVEY_AGE_GROUPS[parameters.get("age")] ? parameters.get("age") : null;
   return survey;
 }
 
@@ -394,6 +395,7 @@ function surveyToParameters(survey) {
   }
   if (survey.carTypes.size > 0) parameters.carType = [...survey.carTypes].join(",");
   if (survey.usages.size > 0) parameters.usage = [...survey.usages].join(",");
+  if (survey.ageGroup) parameters.age = survey.ageGroup;
   return parameters;
 }
 
@@ -403,5 +405,166 @@ function describeSurvey(survey) {
   if (survey.salary !== null) labels.push(`연봉 ${formatPrice(survey.salary)}만원`);
   if (survey.fixedExpense !== null) labels.push(`고정 지출 월 ${formatPrice(survey.fixedExpense)}만원`);
   if (survey.cash !== null) labels.push(`현금 ${formatPrice(survey.cash)}만원`);
+  if (survey.ageGroup) labels.push(survey.ageGroup);
   return [...labels, ...survey.carTypes, ...survey.usages];
+}
+
+// 설문 → API Profile
+function surveyToProfile(survey) {
+  return {
+    price: survey.price,
+    annual_salary: survey.salary,
+    fixed_expense_monthly: survey.fixedExpense,
+    cash: survey.cash,
+    car_types: [...survey.carTypes].map((type) => SURVEY_CAR_TYPES[type]),
+    usages: [...survey.usages].map((usage) => SURVEY_USAGE_CODES[usage]),
+    age_group: SURVEY_AGE_GROUPS[survey.ageGroup] ?? null,
+  };
+}
+
+// 백엔드 API (docs/api-spec.md)
+// 화면은 백엔드가 같은 주소로 열어 준다(http://localhost:8000/app/). 파일로 바로 열면 localhost:8000을 부른다
+
+const API_BASE = window.location.protocol === "file:" ? "http://localhost:8000" : "";
+const ACCIDENT_LABELS = { no_accident: "무사고", simple_repair: "단순교환", accident: "사고" };
+const ACCIDENT_CODES = { 무사고: "no_accident", 단순교환: "simple_repair", 사고: "accident" };
+const SORT_KEYS = {
+  recent: "recent",
+  priceAscending: "price_asc",
+  priceDescending: "price_desc",
+  yearDescending: "year_desc",
+  mileageAscending: "mileage_asc",
+};
+const MODEL_MAKERS = {}; // 모델 → 제조사
+const FACET_COUNTS = {}; // 필터 키 → Map(값 → 대수)
+
+async function apiRequest(path, options = {}) {
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, { credentials: "include", ...options });
+  } catch {
+    throw new Error("서버에 연결할 수 없어요. 백엔드가 켜져 있는지 확인해 주세요.");
+  }
+  const body = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(body?.error?.message ?? `요청에 실패했어요 (${response.status})`);
+  return body;
+}
+
+function apiGet(path, query) {
+  const text = query ? `?${query}` : "";
+  return apiRequest(`${path}${text}`);
+}
+
+// SSE로 답하는 POST. 받은 이벤트마다 onEvent(이름, 데이터)를 부른다
+async function apiStream(path, body, onEvent) {
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("서버에 연결할 수 없어요. 백엔드가 켜져 있는지 확인해 주세요.");
+  }
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(error?.error?.message ?? `요청에 실패했어요 (${response.status})`);
+  }
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += value;
+    let end;
+    while ((end = buffer.indexOf("\n\n")) >= 0) {
+      const block = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      const name = block.match(/^event: (.*)$/m)?.[1];
+      const data = block.match(/^data: (.*)$/m)?.[1];
+      if (name && data) onEvent(name, JSON.parse(data));
+    }
+  }
+}
+
+function apiQuery(values) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item !== null && item !== undefined && item !== false && item !== "") query.append(key, item);
+    }
+  }
+  return query;
+}
+
+// API Listing → 화면 매물
+function fromApiListing(item) {
+  return {
+    source: item.source,
+    id: item.id,
+    maker: item.brand,
+    model: item.model,
+    trim: item.trim ?? item.name,
+    year: item.year,
+    mileage: item.mileage,
+    price: item.price,
+    previousPrice: item.previous_price,
+    fuel: item.fuel,
+    accident: ACCIDENT_LABELS[item.accident] ?? "정보 없음",
+    bodyType: item.body_type,
+    color: item.color,
+    imageUrl: item.image_url?.startsWith("/") ? `${API_BASE}${item.image_url}` : item.image_url,
+    imageType: item.image_type,
+    url: item.url,
+  };
+}
+
+// 화면 필터 → API Filters
+function filtersToApi(filters) {
+  const values = (key) => [...filters.selected[key]];
+  return {
+    q: filters.searchText || null,
+    brand: values("maker"),
+    model: values("model").filter((model) => MODEL_MAKERS[model]).map((model) => `${MODEL_MAKERS[model]}:${model}`),
+    body_type: values("bodyType"),
+    fuel: values("fuel"),
+    accident: values("accident").map((label) => ACCIDENT_CODES[label]).filter(Boolean),
+    source: values("source"),
+    price_min: filters.priceMinimum,
+    price_max: filters.priceMaximum,
+    year_min: filters.yearMinimum,
+    year_max: filters.yearMaximum,
+    mileage_max: filters.mileageMaximum,
+    price_drop: filters.priceDropOnly,
+  };
+}
+
+async function fetchListings(filters, sort = "recent", limit = 20, offset = 0) {
+  const query = apiQuery({ ...filtersToApi(filters), sort: SORT_KEYS[sort] ?? "recent", limit, offset });
+  const body = await apiGet("/listings", query);
+  return { items: body.items.map(fromApiListing), total: body.total };
+}
+
+// 필터 선택지와 대수를 매물 DB에서 받아 온다. { total, facets }
+async function loadFacets() {
+  const body = await apiGet("/listings", "limit=1&include_facets=true");
+  const facets = body.facets;
+  const values = (items) => items.map((item) => item.value).filter(Boolean);
+  const counts = (items) => new Map(items.map((item) => [item.value, item.count]));
+  FILTER_CHOICES.maker = values(facets.brands);
+  FILTER_CHOICES.bodyType = values(facets.body_types);
+  FILTER_CHOICES.fuel = values(facets.fuels);
+  FILTER_CHOICES.source = values(facets.sources).filter((source) => SOURCE_LABELS[source]);
+  Object.assign(FACET_COUNTS, {
+    maker: counts(facets.brands),
+    bodyType: counts(facets.body_types),
+    fuel: counts(facets.fuels),
+    source: counts(facets.sources),
+    accident: new Map(facets.accidents.map((item) => [ACCIDENT_LABELS[item.value], item.count])),
+  });
+  for (const item of facets.models) MODEL_MAKERS[item.label] ??= item.brand;
+  return { total: body.total, facets };
 }

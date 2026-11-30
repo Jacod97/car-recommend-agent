@@ -16,18 +16,16 @@ const MILEAGE_CHOICES = [
   { label: "10만km 이하", value: 100000 },
 ];
 
-const SORT_COMPARATORS = {
-  recent: (first, second) => first.daysListed - second.daysListed,
-  priceAscending: (first, second) => first.price - second.price,
-  priceDescending: (first, second) => second.price - first.price,
-  yearDescending: (first, second) => second.year - first.year || first.mileage - second.mileage,
-  mileageAscending: (first, second) => first.mileage - second.mileage,
-};
+const PAGE_SIZE = 40;
 
 // 홈이나 AI 상담의 "조건 수정"에서 넘어오면 그 조건으로 시작한다
 const parameters = new URLSearchParams(window.location.search);
 const filters = filtersFromParameters(parameters);
-let sort = SORT_COMPARATORS[parameters.get("sort")] ? parameters.get("sort") : "recent";
+let sort = SORT_KEYS[parameters.get("sort")] ? parameters.get("sort") : "recent";
+let facets = null;
+let total = 0;
+let shownCount = 0;
+let requestId = 0; // 늦게 온 이전 응답은 버린다
 
 const elements = {
   searchInput: document.getElementById("search-input"),
@@ -56,8 +54,13 @@ const elements = {
   consultWithButton: document.getElementById("consult-with-button"),
 };
 
+const moreButton = createElement("button", "outline-button more-button", "더 보기");
+moreButton.type = "button";
+moreButton.hidden = true;
+elements.listingGrid.after(moreButton);
+
 function countListings(key, value) {
-  return LISTINGS.filter((listing) => listing[key] === value).length;
+  return FACET_COUNTS[key]?.get(value) ?? 0;
 }
 
 function addOption(select, value, label) {
@@ -123,14 +126,10 @@ function renderMakerTree() {
     const makerRow = createCheckRow("maker", maker, maker, countListings("maker", maker));
     makerRow.classList.add("maker-row");
 
-    const modelCounts = new Map();
-    for (const listing of LISTINGS) {
-      if (listing.maker === maker) modelCounts.set(listing.model, (modelCounts.get(listing.model) ?? 0) + 1);
-    }
     const modelList = createElement("div", "model-list");
     modelList.dataset.maker = maker;
-    for (const [model, count] of [...modelCounts.entries()].sort((first, second) => second[1] - first[1])) {
-      modelList.append(createCheckRow("model", model, model, count));
+    for (const item of facets.models.filter((model) => model.brand === maker)) {
+      modelList.append(createCheckRow("model", item.label, item.label, item.count));
     }
 
     group.append(makerRow, modelList);
@@ -143,7 +142,7 @@ function renderRangeControls() {
     addOption(elements.priceMinimum, amount, `${formatPrice(amount)}만원`);
     addOption(elements.priceMaximum, amount, `${formatPrice(amount)}만원`);
   }
-  const years = [...new Set(LISTINGS.map((listing) => listing.year))].sort((first, second) => first - second);
+  const years = [...facets.years].sort((first, second) => first - second);
   for (const year of years) {
     addOption(elements.yearMinimum, year, `${year}년`);
     addOption(elements.yearMaximum, year, `${year}년`);
@@ -223,21 +222,43 @@ function createRemovableChips(onRemove) {
   });
 }
 
-function matchingListings() {
-  return LISTINGS.filter((listing) => matchesFilters(listing, filters));
+function showError(message) {
+  elements.listingGrid.replaceChildren(createElement("p", "load-error", message));
+  elements.resultCount.textContent = "-";
+  elements.emptyState.hidden = true;
+  moreButton.hidden = true;
+}
+
+// offset 0이면 목록을 새로 그리고, 아니면 뒤에 붙인다
+async function loadPage(offset) {
+  const id = ++requestId;
+  let page;
+  try {
+    page = await fetchListings(filters, sort, PAGE_SIZE, offset);
+  } catch (error) {
+    if (id === requestId) showError(error.message);
+    return;
+  }
+  if (id !== requestId) return;
+
+  total = page.total;
+  shownCount = offset + page.items.length;
+  const cards = page.items.map((listing) => createListingCard(listing));
+  if (offset === 0) elements.listingGrid.replaceChildren(...cards);
+  else elements.listingGrid.append(...cards);
+  elements.resultCount.textContent = formatPrice(total);
+  elements.emptyState.hidden = total > 0;
+  moreButton.hidden = shownCount >= total;
 }
 
 function render() {
   syncControls();
 
-  const listings = matchingListings().sort(SORT_COMPARATORS[sort]);
-  elements.listingGrid.replaceChildren(...listings.map((listing) => createListingCard(listing)));
-  elements.resultCount.textContent = formatPrice(listings.length);
-  elements.emptyState.hidden = listings.length > 0;
-
   const chips = createRemovableChips(render);
   elements.appliedChips.replaceChildren(...chips);
   elements.appliedFilters.hidden = chips.length === 0;
+
+  loadPage(0);
 }
 
 // AI와 상담하기 팝업: 확인하면 지금 필터값을 상담 화면으로 넘긴다
@@ -251,7 +272,7 @@ function openConsultDialog() {
   elements.dialogDescription.textContent = hasConditions
     ? "아래 조건을 AI 상담에 넘겨서, 그 안에서 나에게 맞는 차를 함께 찾아요."
     : "아직 고른 조건이 없어요. 전체 매물에서 상담을 시작해요.";
-  elements.dialogCount.textContent = formatPrice(matchingListings().length);
+  elements.dialogCount.textContent = formatPrice(total);
   elements.consultWithoutButton.hidden = !hasConditions;
   elements.consultWithButton.textContent = hasConditions ? "이 조건으로 상담" : "상담 시작";
   elements.consultDialog.showModal();
@@ -307,16 +328,22 @@ elements.consultDialog.addEventListener("click", (event) => {
   if (event.target === elements.consultDialog) elements.consultDialog.close();
 });
 
-// 시작
+moreButton.addEventListener("click", () => loadPage(shownCount));
 
-// 모델만 넘어오면(예: 홈의 인기 모델) 그 제조사도 고른 것으로 둔다
-for (const model of filters.selected.model) {
-  const maker = makerOfModel(model);
-  if (maker) filters.selected.maker.add(maker);
-}
+// 시작: 필터 선택지를 받아 온 뒤 그린다
 
 setupAccordion();
-renderChoiceFilters();
-renderMakerTree();
-renderRangeControls();
-render();
+loadFacets()
+  .then((loaded) => {
+    facets = loaded.facets;
+    // 모델만 넘어오면(예: 홈의 인기 모델) 그 제조사도 고른 것으로 둔다
+    for (const model of filters.selected.model) {
+      const maker = makerOfModel(model);
+      if (maker) filters.selected.maker.add(maker);
+    }
+    renderChoiceFilters();
+    renderMakerTree();
+    renderRangeControls();
+    render();
+  })
+  .catch((error) => showError(error.message));

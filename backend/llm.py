@@ -1,10 +1,12 @@
 """LLM 호출. OpenAI Responses API를 쓰고, 구조화 출력은 pydantic 모델로 받는다."""
 
 import json
+import time
 from functools import cache
 
 from openai import OpenAI
 
+from backend import trace
 from backend.config import AGENT_MODELS, REASONING_EFFORT
 
 
@@ -26,12 +28,18 @@ def _content(data):
 
 def parse(agent, instructions, data, schema):
     """구조화 출력: schema(pydantic 모델) 객체를 돌려준다."""
+    trace.log(f"{agent} 입력", data)
+    start = time.time()
     response = client().responses.parse(
         **_options(agent), instructions=instructions, input=_content(data), text_format=schema
     )
+    trace.log(f"{agent} 출력 ({AGENT_MODELS[agent]}, {time.time() - start:.1f}초)", response.output_parsed.model_dump())
     return response.output_parsed
 
 
 def text(agent, instructions, data):
+    trace.log(f"{agent} 입력", data)
+    start = time.time()
     response = client().responses.create(**_options(agent), instructions=instructions, input=_content(data))
+    trace.log(f"{agent} 출력 ({AGENT_MODELS[agent]}, {time.time() - start:.1f}초)", response.output_text)
     return response.output_text

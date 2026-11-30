@@ -1,5 +1,4 @@
-const { app, BrowserWindow } = require("electron");
-const path = require("node:path");
+const { app, BrowserWindow, session } = require("electron");
 
 function createWindow() {
   const mainWindow = new BrowserWindow({
@@ -15,10 +14,13 @@ function createWindow() {
       sandbox: true,
     },
   });
-  mainWindow.loadFile(path.join(__dirname, "index.html"));
+  // 백엔드(uv run uvicorn backend.api.main:app)가 화면과 API를 같은 주소로 연다
+  mainWindow.loadURL(process.env.APP_URL ?? "http://localhost:8000/app/index.html");
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  // 화면 파일을 고친 뒤 예전 스크립트가 캐시에서 나오지 않도록 켤 때마다 비운다
+  await session.defaultSession.clearCache();
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

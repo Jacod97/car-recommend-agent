@@ -22,3 +22,6 @@ data/
 
 # Node 패키지
 node_modules/
+
+# 에이전트 추적 로그
+logs/

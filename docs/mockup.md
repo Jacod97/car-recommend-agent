@@ -1,13 +1,16 @@
 # 목업 (frontend/mockup/)
 
-Electron 화면 목업. 실제 매물 데이터와 에이전트는 아직 연결하지 않았다.
+Electron 화면 목업. 백엔드 API(`docs/api-spec.md`)로 매물 DB와 에이전트에 연결했다. 홈의 후기만 예시 문구다.
 
 ## 실행
 
+백엔드를 먼저 켠다. 백엔드가 화면과 API를 같은 주소로 연다(같은 출처라 상담 쿠키가 그대로 오간다).
+
 ```
+uv run uvicorn backend.api.main:app        # http://localhost:8000/app/ 브라우저로 열어도 된다
 cd frontend/mockup
 npm install
-npm start
+npm start                                  # Electron이 http://localhost:8000/app/index.html을 연다 (APP_URL로 바꿀 수 있음)
 ```
 
 Electron은 45.3.0으로 고정했다. `node_modules/`는 `.gitignore`에 넣었다.
@@ -29,19 +32,20 @@ Electron은 45.3.0으로 고정했다. `node_modules/`는 `.gitignore`에 넣었
 | AI 상담 | `chat.html`, `chat.js` | 왼쪽 세션 목록(클로드 웹처럼). 처음엔 채팅만 보이고, 매물이 나오면 오른쪽에 목록이 열리며 화면이 갈라짐. 목록 위에 조건(지우기 가능)과 "조건 수정" |
 
 - 새 상담(메뉴의 AI 상담, 새 상담 버튼, 홈의 상담 카드)은 설문부터 연다. 홈에서 쓴 메시지는 설문 뒤 상담으로 그대로 넘긴다. 후기의 질문 버튼은 바로 AI 상담으로 간다
-- 설문으로 시작한 상담은 맨 위에 설문 요약("설문 수정" 링크)을 두고 바로 추천한다. 목업의 추천순은 희망 가격의 1.2배까지, 고른 차종만 보여 주고 희망 가격을 넘는 매물을 뒤로 미룬다
+- 설문으로 시작한 상담은 맨 위에 설문 요약("설문 수정" 링크)을 두고 바로 추천한다. 추천순은 에이전트가 고른 TOP5와 추천 이유
 - 팝업: 고른 조건과 대수를 보여 주고 "이 조건으로 상담"(필터값을 넘겨 바로 상담) / "조건 없이 상담"(설문으로). 조건이 없으면 "상담 시작"만
-- 조건, 메시지, 설문 답은 주소로 넘긴다. 예: `chat.html?maker=기아&bodyType=SUV`, `chat.html?session=family-suv`, `chat.html?survey=done&price=2700&carType=세단&usage=출퇴근`(건너뛰면 `survey=skip`)
+- 조건, 메시지, 설문 답은 주소로 넘긴다. 예: `chat.html?maker=기아&bodyType=SUV`, `chat.html?session=<session_id>`, `chat.html?survey=done&price=2700&carType=세단&usage=출퇴근`(건너뛰면 `survey=skip`)
 - 홈에서 고른 조건(검색 카드, 테마, 인기 모델, 전체 보기)은 내차사기로, 상담 메시지는 AI 상담으로 간다
 - 모델 조건은 같은 제조사 안에서만 좁힌다. 예: 현대·기아 + 쏘렌토 → 기아는 쏘렌토만, 현대는 전체
-- 상담 답변은 고정 문구. "추천순"은 목업용(무사고, 짧은 주행거리 순)이고 위 5대에 추천 배지
+- 상담은 `POST /chat/stream`. 답을 기다리는 동안 에이전트의 진행 단계를 보여 준다. 설문은 `profile`, 바꾼 필터는 다음 메시지의 `filters`로 보낸다. 다른 정렬은 지금 필터로 `GET /listings`
+- 왼쪽 상담 목록은 `GET /chat/sessions`, 지난 상담은 `GET /chat/sessions/{id}`
 
 ## 공통 파일
 
 | 파일 | 내용 |
 |---|---|
-| `common.js` | 아이콘, 매물 카드, 표시 형식, 필터(주소 변환, 조건 판정, 조건 목록) |
-| `mock-data.js` | 예시 매물 180대(고정 시드로 생성), 예시 후기 6개, 예시 세션 3개. 실제 데이터 아님 |
+| `common.js` | 아이콘, 매물 카드, 표시 형식, 필터(주소 변환, 조건 목록), 설문, 백엔드 API 호출과 형식 변환 |
+| `mock-data.js` | 홈의 예시 후기 6개. 실제 게시글 아님 |
 | `styles.css` | 세 화면 스타일 |
 
 ## 아직 없는 것

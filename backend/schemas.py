@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 
 CarType = Literal["light", "sedan", "suv"]
 Usage = Literal["commute", "weekend", "family", "long_distance"]
+AgeGroup = Literal["20s", "30s", "40s", "50s", "60s"]
 Source = Literal["hyundai", "kia", "heydealer", "encar", "kcar"]
 Accident = Literal["no_accident", "simple_repair", "accident"]
 SortKey = Literal["recent", "price_asc", "price_desc", "year_desc", "mileage_asc"]
@@ -24,6 +25,7 @@ class Profile(BaseModel):
     cash: float | None = Field(None, ge=0)
     car_types: list[CarType] = []
     usages: list[Usage] = []
+    age_group: AgeGroup | None = None
 
 
 class Filters(BaseModel):
@@ -68,16 +70,6 @@ class ChatRequest(BaseModel):
 # 에이전트 출력 (LLM 구조화 출력. 기본값 없이 모든 필드를 채우게 한다)
 
 
-class Required(BaseModel):
-    """필수 조건: 매물을 거르는 강한 제약. 사용자가 분명히 말한 것만 넣는다."""
-
-    body_types: list[str]      # 매물 차종(경차, 소형차, 준중형차, 중형차, 대형차, SUV, RV)
-    exclude_fuels: list[str]
-    no_accident: bool
-    max_mileage: int | None
-    min_year: int | None
-
-
 class Weights(BaseModel):
     """매물 수준 니즈의 중요도 (0~1)."""
 
@@ -91,7 +83,7 @@ class Weights(BaseModel):
 
 
 class Needs(BaseModel):
-    required: Required
+    required: list[str]          # 필수 조건 문장 ("모델: 쏘나타 디 엣지", "국산차 제외"). SQL 에이전트가 SQL로 바꾼다
     model_level: list[str]       # 후보 모델을 고를 때 쓰는 니즈 (승차감, 실내 공간 등)
     weights: Weights
     price_target: float | None   # 희망 가격(만원). 설문 값이 있으면 그 값
@@ -99,6 +91,18 @@ class Needs(BaseModel):
     avoid_fuels: list[str]
     rejected: list[str]          # 거절한 매물 "source:id"
     summary: str                 # 니즈 한 줄 요약 (딜러·제목에 씀)
+
+
+class SqlClause(BaseModel):
+    condition: str  # 필수 조건 문장
+    sql: str        # 그 조건의 WHERE 조건식 (WHERE 키워드 없이)
+
+
+class SqlWhere(BaseModel):
+    """SQL 에이전트가 필수 조건을 조건마다 바꾼 조건식. 코드가 AND로 잇는다."""
+
+    plan: str
+    clauses: list[SqlClause]
 
 
 class Candidates(BaseModel):
