@@ -1,5 +1,7 @@
 # 에이전트 설계
 
+> 1차 구현의 설계다. 2026-12-01부터 백엔드는 [updated-agent-design.md](updated-agent-design.md)(LangGraph 재설계)를 따른다. 사용자, 설문, 니즈 종류, 시나리오의 뜻은 이 문서와 같다.
+
 ## 사용자
 
 | 사용자 | 쓰는 방식 |

@@ -1,4 +1,4 @@
-"""POST /chat: 사용자 입력을 pipelines/turn.py에 넘기고 답변을 돌려준다. 상담 목록·이력 조회도 여기서 한다.
+"""POST /chat: 사용자 입력을 graph.py에 넘기고 답변을 돌려준다. 상담 목록·이력 조회도 여기서 한다.
 
 POST /chat/stream은 같은 일을 하면서 진행 단계를 SSE로 먼저 보낸다 (event: progress → reply 또는 error).
 """
@@ -12,9 +12,8 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
-from backend import db, session as sessions
+from backend import db, graph, session as sessions
 from backend.api import ApiError, to_api_error
-from backend.pipelines import turn
 from backend.schemas import ChatRequest
 
 router = APIRouter(prefix="/chat")
@@ -55,7 +54,7 @@ def _run(session, body, is_new, listener=None):
     """턴을 처리하고 lock을 푼다. 새 세션이 실패하면 지운다."""
     session.listener = listener
     try:
-        reply = turn.handle(session, body)
+        reply = graph.handle(session, body)
     except Exception:
         if is_new:
             sessions.SESSIONS.pop(session.session_id, None)

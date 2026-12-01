@@ -1,4 +1,4 @@
-"""사용자별 대화 상태를 저장하고 불러온다. 지금은 메모리에 둔다 (서버를 다시 켜면 사라짐)."""
+"""사용자별 상담 세션: 대화(API 형식), 현재 추천, 그래프 상태(니즈·예산·후보 모델·검색·추천). 지금은 메모리에 둔다 (서버를 다시 켜면 사라짐)."""
 
 import threading
 import uuid
@@ -10,21 +10,30 @@ def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _new_state():
+    from backend.graph import new_state  # 그래프를 쓰는 턴에만 불러온다
+    return new_state()
+
+
 @dataclass
 class Session:
     owner: str
     session_id: str = field(default_factory=lambda: str(uuid.uuid4()))
     title: str = "새 상담"
     updated_at: str = field(default_factory=now)
-    profile: dict = field(default_factory=dict)       # 설문 (schemas.Profile)
-    filters: dict = field(default_factory=dict)       # 화면 검색 필터 (schemas.Filters)
     messages: list = field(default_factory=list)      # UserMessage / AssistantMessage
     active_recommendations: list = field(default_factory=list)
-    needs: dict | None = None                         # 마지막 니즈 (schemas.Needs)
-    finance: dict | None = None                       # 마지막 재무 결과
-    sql: dict = field(default_factory=dict)           # 필수 조건이 같으면 같은 SQL을 다시 쓰려고 저장 {필수 조건: WHERE 절}
+    state: dict = field(default_factory=_new_state)   # 그래프 상태 (backend/graph.py State에서 이번 턴 값을 뺀 것)
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     listener: object = field(default=None, repr=False)  # 진행 단계를 받는 함수 (POST /chat/stream)
+
+    @property
+    def profile(self):
+        return self.state["profile"]
+
+    @property
+    def filters(self):
+        return self.state["filters"]
 
     def progress(self, text):
         """지금 하는 일을 화면에 알린다."""

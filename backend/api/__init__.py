@@ -5,6 +5,8 @@ import sqlite3
 
 import openai
 
+from backend.llm import LLMError
+
 
 class ApiError(Exception):
     def __init__(self, status, code, message, details=None):
@@ -16,10 +18,10 @@ class ApiError(Exception):
 
 
 def to_api_error(error):
-    """처리 중 난 예외 → ApiError. DB·LLM 오류는 503, 그 밖은 500."""
+    """처리 중 난 예외 → ApiError. DB·LLM 오류(타임아웃, 거절, 잘린 응답 포함)는 503, 그 밖은 500."""
     if isinstance(error, ApiError):
         return error
     logging.exception("request failed", exc_info=error)
-    if isinstance(error, (sqlite3.Error, openai.APIError)):
+    if isinstance(error, (sqlite3.Error, openai.APIError, LLMError)):
         return ApiError(503, "SERVICE_UNAVAILABLE", "잠시 후 다시 시도해 주세요.")
     return ApiError(500, "INTERNAL_ERROR", "예상하지 못한 오류가 발생했습니다.")
