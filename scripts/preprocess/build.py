@@ -1,14 +1,22 @@
-"""data/cars_clean.csv(매물 분석 결과)로 매물 DB(data/cars.db)를 만든다. 실행: uv run python scripts/preprocess/build.py"""
+"""data/cars_clean.csv(매물 분석 결과)로 매물 DB(data/cars.db)를 만든다. 실행: uv run python scripts/preprocess/build.py
+
+모델 사전(car_models.py)으로 국산·수입과 비어 있는 차종을 채우고, 모델 표(models)도 함께 만든다.
+"""
 
 import gzip
 import json
 import re
 import sqlite3
+import sys
+from pathlib import Path
 
 import pandas as pd
 
 from backend.config import CARS_CSV, DB_PATH, ROOT
-from backend.db import LISTINGS_SCHEMA
+from backend.db import LISTINGS_SCHEMA, MODELS_SCHEMA
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import car_models  # noqa: E402
 
 DETAIL_URLS = {
     "hyundai": "https://certified.hyundai.com/p/goods/goodsDetail.do?goodsNo={}",
@@ -71,13 +79,20 @@ cars["previous_price"] = None
 photos = photo_urls()
 cars["image_url"] = [photos.get((s, i)) for s, i in zip(cars["source"], cars["id"])]
 cars = cars.drop_duplicates(["source", "id"])
+cars = car_models.apply(cars)
+models = car_models.catalog(cars)
 
 DB_PATH.unlink(missing_ok=True)
 con = sqlite3.connect(DB_PATH)
 con.execute(LISTINGS_SCHEMA)
+con.execute(MODELS_SCHEMA)
 columns = [c for c in pd.read_sql("SELECT * FROM listings", con).columns]
 cars[columns].to_sql("listings", con, if_exists="append", index=False)
+models.assign(aliases=models["aliases"].map(lambda a: json.dumps(a, ensure_ascii=False)))[
+    ["model_group", "brand", "origin", "body", "n", "aliases"]].to_sql("models", con, if_exists="append", index=False)
 con.execute("CREATE INDEX listings_model ON listings (model_group)")
 con.execute("CREATE INDEX listings_price ON listings (price)")
 con.commit()
-print(DB_PATH, con.execute("SELECT COUNT(*) FROM listings").fetchone()[0])
+print(DB_PATH, con.execute("SELECT COUNT(*) FROM listings").fetchone()[0], "대,",
+      con.execute("SELECT COUNT(*) FROM models").fetchone()[0], "개 모델, 차종 빈 매물",
+      con.execute("SELECT COUNT(*) FROM listings WHERE body IS NULL").fetchone()[0], "대")

@@ -70,8 +70,99 @@ class ChatRequest(BaseModel):
 # 에이전트 출력 (LLM 구조화 출력. 기본값 없이 모든 필드를 채우게 한다)
 
 
+class Patch(BaseModel):
+    """커뮤니케이터가 내는 니즈 상태 수정. 바뀐 종류는 라우터가 적용 전후를 비교해 정한다."""
+
+    add_hard: list[str]              # 필수 조건 문장 ("국산차만", "트림 익스클루시브 이상", "가격 2,000 이하")
+    remove_hard: list[int]           # 지울 필수 조건 id
+    add_model_level: list[str]       # 점수 항목에 없는 선호 (승차감, 2열 공간, 크기)
+    remove_model_level: list[int]
+    add_listing_level: list[str]     # 점수 항목에 있는 선호 (연비, 연식, 주행거리, 무사고, 시세 대비)
+    remove_listing_level: list[int]
+    add_rejected: list[str]          # 거절한 매물 "source:id"
+    budget_user: float | None        # 새로 말한 희망 가격. 그대로면 null
+    add_notes: list[str]             # 재무 사정 (대출, 결혼·이사 예정 등)
+    proceed: bool                    # 무리라는 판단을 듣고도 매물을 보겠다고 함
+    decline_budget: bool             # 예산을 정하지 않겠다고 함
+
+
+class CommunicatorOutput(BaseModel):
+    intent: Literal["recommend", "model_question", "listing_question", "chat", "clarify"]
+    patch: Patch
+    target_model: str | None         # 모델 질문의 대상 모델
+    target_topic: str | None         # 모델 질문의 주제 ("연비", "2열 공간")
+    target_ranks: list[int]          # 매물 질문의 대상 추천 번호
+    reply: str | None                # chat, clarify일 때 사용자에게 할 말
+
+
+class FinancePlan(BaseModel):
+    budget: float | None             # 판단한 예산 (만원). unaffordable이면 null
+    stance: Literal["raise", "keep", "lower", "unaffordable"]
+    reason: str
+
+
+class TakeHomeArgs(BaseModel):
+    annual_salary: float
+
+
+class MonthlyCostArgs(BaseModel):
+    price: float
+    cash: float
+    months: int
+    rate: float                      # 연 이율 (0.06 = 6%)
+
+
+class PriceForMonthlyArgs(BaseModel):
+    monthly_limit: float             # 할부 + 유지비 한도 (만원)
+    cash: float
+    months: int
+    rate: float
+
+
+class Clause(BaseModel):
+    id: int                          # 필수 조건 id
+    sql: str                         # 그 조건의 WHERE 조건식 (WHERE 키워드 없이)
+
+
+class Clauses(BaseModel):
+    plan: str
+    clauses: list[Clause]
+
+
+class ModelPick(BaseModel):
+    model: str                       # model_group 이름
+    evidence: str                    # 고른 근거
+
+
+class Candidates(BaseModel):
+    models: list[ModelPick]
+    reason: str
+
+
+class Suggestion(BaseModel):
+    index: int                       # 조건을 하나씩 뺀 목록(without)에서의 위치
+    label: str                       # 사용자에게 부를 짧은 이름 ("등급", "하이브리드", "완전무사고")
+
+
+class NoteOutput(BaseModel):
+    suggestions: list[Suggestion]    # 빼 보자고 제안할 조건. 제안할 순서대로 1~2개
+
+
+class Answer(BaseModel):
+    text: str
+
+
+class ReviewSearchArgs(BaseModel):
+    query: str                       # 찾을 내용 ("2열 공간 넓은 차", "고속도로 연비")
+    model: str | None                # 모델 이름. 모르면 null
+
+
+class SqlArgs(BaseModel):
+    sql: str                         # listings 표를 조회하는 SELECT 한 문장
+
+
 class Weights(BaseModel):
-    """매물 수준 니즈의 중요도 (0~1)."""
+    """점수 항목의 중요도 (0~1)."""
 
     price: float
     value: float         # 시세 대비 싼 정도
@@ -82,48 +173,24 @@ class Weights(BaseModel):
     fuel: float          # 연료 선호
 
 
-class Needs(BaseModel):
-    required: list[str]          # 필수 조건 문장 ("모델: 쏘나타 디 엣지", "국산차 제외"). SQL 에이전트가 SQL로 바꾼다
-    model_level: list[str]       # 후보 모델을 고를 때 쓰는 니즈 (승차감, 실내 공간 등)
+class Criteria(BaseModel):
     weights: Weights
-    price_target: float | None   # 희망 가격(만원). 설문 값이 있으면 그 값
     prefer_fuels: list[str]
     avoid_fuels: list[str]
-    rejected: list[str]          # 거절한 매물 "source:id"
-    summary: str                 # 니즈 한 줄 요약 (딜러·제목에 씀)
+    reference_budget: float | None   # 가격 점수의 기준 예산. 없으면 null
+    per_model_max: int               # 30대 안에서 한 모델의 최대 대수
 
 
-class SqlClause(BaseModel):
-    condition: str  # 필수 조건 문장
-    sql: str        # 그 조건의 WHERE 조건식 (WHERE 키워드 없이)
-
-
-class SqlWhere(BaseModel):
-    """SQL 에이전트가 필수 조건을 조건마다 바꾼 조건식. 코드가 AND로 잇는다."""
-
-    plan: str
-    clauses: list[SqlClause]
-
-
-class Candidates(BaseModel):
-    models: list[str]  # model_group 이름
+class ShortlistOutput(BaseModel):
+    criteria: Criteria
     reason: str
 
 
-class DealerPick(BaseModel):
+class Pick(BaseModel):
     key: str     # "source:id"
     reason: str
 
 
-class DealerOutput(BaseModel):
+class RecommenderOutput(BaseModel):
     text: str
-    picks: list[DealerPick]
-
-
-class Route(BaseModel):
-    """오케스트레이터의 분류."""
-
-    kind: Literal["recommend", "feedback", "listing_question", "model_question", "chat"]
-    rank: int | None   # "2번 차"처럼 추천 순위를 가리키면 그 번호
-    model: str | None  # 모델 질문의 대상 모델
-    topic: str | None  # 모델 질문의 주제 (연비, 고장 등)
+    picks: list[Pick]
