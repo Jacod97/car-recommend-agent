@@ -83,8 +83,8 @@ def run(rows, needs, budget, profile, note):
     picks, problems = _validate(out, by_key, same_model_max)
     if problems:
         trace.log("recommender 검증", {"problems": problems, "kept": [p["key"] for p in picks]})
-    if not picks and rows and problems:  # 고른 것이 모두 틀렸으면 한 번 더 시킨다
-        data["previous"] = {"problems": problems}
+    if problems and rows:  # 하나라도 빠지면 소개 문장이 빠진 차를 말할 수 있어서 한 번 더 시킨다
+        data["previous"] = {"problems": problems, "kept": [p["key"] for p in picks]}
         out = llm.parse("recommender", INSTRUCTIONS, data, RecommenderOutput, tools=[REVIEW_TOOL], max_rounds=1)
         picks, problems = _validate(out, by_key, same_model_max)
     return out.text, [{"rank": i + 1, **p} for i, p in enumerate(picks)]

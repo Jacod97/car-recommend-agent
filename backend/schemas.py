@@ -96,7 +96,7 @@ class CommunicatorOutput(BaseModel):
 
 
 class FinancePlan(BaseModel):
-    budget: float | None             # 판단한 예산 (만원). unaffordable이면 null
+    budget: float                    # 판단한 예산 (만원). unaffordable이면 먼저 보여 줄 가격대의 상한
     stance: Literal["raise", "keep", "lower", "unaffordable"]
     reason: str
 

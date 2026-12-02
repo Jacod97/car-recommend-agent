@@ -20,7 +20,7 @@ from backend.tools import scoring
 
 PIPELINE = ["finance", "sql", "shortlist", "recommend"]
 FINANCE_FIELDS = ("annual_salary", "fixed_expense_monthly", "cash")
-SAVED = ["profile", "filters", "needs", "budget", "models", "search", "shortlist", "picks", "next_id"]
+SAVED = ["profile", "filters", "needs", "budget", "models", "search", "shortlist", "picks", "next_id", "pending"]
 TITLE_LENGTH = 20
 
 
@@ -34,6 +34,7 @@ class State(TypedDict, total=False):
     shortlist: dict | None   # {criteria, reason, items: [{key, score}]}
     picks: list              # [{rank, key, reason, name, price}]
     next_id: int
+    pending: list            # 바뀌었지만 아직 추천에 반영하지 않은 것 (질문 턴이나 되묻기로 끝난 턴)
     conversation: list       # 에이전트에 넘기는 최근 대화
     turn: dict               # 이번 턴: 입력, 의도, 바뀐 것, 남은 노드, 답변
 
@@ -41,7 +42,7 @@ class State(TypedDict, total=False):
 def new_state():
     return {"profile": {}, "filters": {}, "needs": {"hard": [], "model_level": [], "listing_level": [], "rejected": []},
             "budget": {"user": None, "notes": [], "proceed": False, "declined": False, "agent": None, "search": None},
-            "models": None, "search": None, "shortlist": None, "picks": [], "next_id": 1}
+            "models": None, "search": None, "shortlist": None, "picks": [], "next_id": 1, "pending": []}
 
 
 def progress(text):
@@ -50,9 +51,21 @@ def progress(text):
 
 
 def search_budget(budget):
-    """검색 예산: 희망 가격과 재무 판단 예산 중 높은 쪽. 한쪽만 있으면 그 값, 둘 다 없으면 None."""
-    values = [v for v in (budget.get("user"), (budget.get("agent") or {}).get("budget")) if v]
+    """검색 예산: 희망 가격과 재무 판단 예산 중 높은 쪽. 한쪽만 있으면 그 값, 둘 다 없으면 None.
+    재무 판단이 무리(unaffordable)면 재무 플래너가 정한, 먼저 보여 줄 가격대를 쓴다."""
+    agent = budget.get("agent") or {}
+    if agent.get("stance") == "unaffordable" and agent.get("budget"):
+        return agent["budget"]
+    values = [v for v in (budget.get("user"), agent.get("budget")) if v]
     return max(values) if values else None
+
+
+def search_price_limit(budget):
+    """검색 가격 상한: 검색 예산의 1.2배. 무리라는 판단 뒤에 보는 매물은 검색 예산 이하만 본다."""
+    if not budget["search"]:
+        return None
+    unaffordable = (budget.get("agent") or {}).get("stance") == "unaffordable"
+    return round(budget["search"] * (1 if unaffordable else PRICE_SEARCH_RATIO))
 
 
 # 라우터 (코드)
@@ -123,8 +136,12 @@ def has_budget(state):
 
 
 def finish(state, update=None, *, text, type, recommendations=None, citations=None):
+    """턴을 끝낸다. 추천이나 검색 결과로 끝나면 바뀐 것을 모두 반영했으므로 pending을 비운다."""
     turn = {**state["turn"], "reply": text, "type": type, "recommendations": recommendations or [], "citations": citations or []}
-    return Command(goto=END, update={**(update or {}), "turn": turn})
+    update = {**(update or {}), "turn": turn}
+    if type == "recommendation":
+        update["pending"] = []
+    return Command(goto=END, update=update)
 
 
 def advance(state, current, update):
@@ -143,6 +160,9 @@ def communicator_node(state):
     if state["profile"].get("annual_salary") is None:
         budget["agent"] = None  # 연봉을 모르면 재무 판단이 없다
     found = changes(state["turn"]["before"], {"needs": needs, "budget": budget}, state["turn"])
+    found |= set(state.get("pending") or [])  # 지난 턴에 바뀌고 아직 추천에 반영하지 않은 것
+    if any(c.get("sql") is None for c in needs["hard"]):
+        found.add("hard")  # 조건식이 아직 없는 필수 조건 (설문을 다시 보내 새로 들어온 조건 등)
     plan = route(out.intent, found, {**state, "needs": needs, "budget": budget})
     turn = {**state["turn"], "intent": out.intent, "target_model": out.target_model, "target_topic": out.target_topic,
             "target_ranks": out.target_ranks,
@@ -150,7 +170,8 @@ def communicator_node(state):
     trace.log("라우터", {"intent": out.intent, "changes": sorted(found), "plan": plan,
                        "needs": {k: [i["text"] for i in needs[k]] for k in ("hard", "model_level", "listing_level")},
                        "rejected": needs["rejected"], "budget": {k: budget.get(k) for k in ("user", "notes", "proceed")}})
-    return Command(goto=plan[0], update={"needs": needs, "budget": budget, "next_id": next_id, "turn": turn})
+    return Command(goto=plan[0], update={"needs": needs, "budget": budget, "next_id": next_id, "turn": turn,
+                                         "pending": sorted(found)})
 
 
 def finance_node(state):
@@ -214,7 +235,7 @@ def sql_node(state):
     needs, budget = copy.deepcopy(state["needs"]), dict(state["budget"])
     found = set(state["turn"]["changes"])
     budget["search"] = search_budget(budget)
-    price_limit = round(budget["search"] * PRICE_SEARCH_RATIO) if budget["search"] else None
+    price_limit = search_price_limit(budget)
 
     new = [c for c in needs["hard"] if not c.get("sql")]
     if new:
