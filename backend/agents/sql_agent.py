@@ -157,7 +157,14 @@ SQL_TOOL = llm.tool("run_sql", SqlArgs, "listings 표를 조회하는 SELECT 한
 def _inline(where, params):
     """매개변수를 채운 WHERE 절. 에이전트가 화면 목록 조건을 그대로 SQL에 쓸 수 있게 준다."""
     values = iter(params)
-    return re.sub(r"\?", lambda _: repr(next(values)), where)
+    return re.sub(r"\?", lambda _: _literal(next(values)), where)
+
+
+def _literal(value):
+    """SQL 값 표기: 문자열은 작은따옴표로 감싸고 안의 작은따옴표는 두 번 쓴다."""
+    if isinstance(value, str):
+        return "'" + value.replace("'", "''") + "'"
+    return "NULL" if value is None else str(value)
 
 
 def answer(question, listings, filters):

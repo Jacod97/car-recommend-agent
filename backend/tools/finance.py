@@ -48,7 +48,7 @@ def facts(profile, budget_user=None):
         "burden_line": line,                          # 차량비가 이 금액(월 여유의 30%)을 넘으면 무리
         "price_at_line": price_for_monthly(line, cash),  # 무리로 보는 선에 맞춘 차값
         "cash": cash,
-        "unaffordable": room < MAINTENANCE_MONTHLY,   # 월 여유가 유지비보다 작으면 살 여력이 없다
+        "maintenance_exceeds_line": line < MAINTENANCE_MONTHLY,  # 유지비만으로 무리로 보는 선을 넘는다
         "assumptions": {"loan_months": LOAN_MONTHS, "loan_rate": LOAN_RATE, "transfer_cost_ratio": TRANSFER_COST_RATIO},
     }
     if budget_user:
