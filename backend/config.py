@@ -17,22 +17,23 @@ REVIEW_VECTORS_PATH = ROOT / "data" / "review_vectors.npy"  # 같은 순서의 �
 USAGE_LOG = ROOT / "logs" / "usage.jsonl"                # LLM 호출마다 토큰 수와 비용
 
 # LLM. 에이전트마다 OPENAI_MODEL_<이름>으로 따로 지정할 수 있다
-DEFAULT_MODEL = os.getenv("OPENAI_MODEL", "gpt-5-nano")
+DEFAULT_MODEL = os.getenv("OPENAI_MODEL", "gpt-5.4-nano")
 REASONING_EFFORT = os.getenv("OPENAI_REASONING_EFFORT", "low")  # 추론 모델이 아니면 빈 값으로 둔다
 LLM_TIMEOUT = float(os.getenv("OPENAI_TIMEOUT", "90"))           # 초. 응답이 늦으면 503으로 끝내고 세션을 푼다
 AGENTS = ["communicator", "financial_planner", "sql_agent", "shortlist", "recommender", "review"]
 # 니즈 고치기, 조건식 작성, 예산 근거, 추천 이유는 틀리면 사용자에게 바로 보여서 mini를 기본으로 쓴다
 # (nano는 재무 근거의 숫자를 잘못 옮겨 적었다: 월 여유 16만원을 127만원으로)
-AGENT_DEFAULTS = {"communicator": "gpt-5-mini", "financial_planner": "gpt-5-mini", "sql_agent": "gpt-5-mini",
-                  "recommender": "gpt-5-mini"}
+AGENT_DEFAULTS = {"communicator": "gpt-5.4-mini", "financial_planner": "gpt-5.4-mini", "sql_agent": "gpt-5.4-mini",
+                  "recommender": "gpt-5.4-mini"}
 AGENT_MODELS = {name: os.getenv(f"OPENAI_MODEL_{name.upper()}", AGENT_DEFAULTS.get(name, DEFAULT_MODEL)) for name in AGENTS}
 EMBEDDING_MODEL = os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
 EMBEDDING_DIMENSIONS = 512
 
-# 비용 계산 (달러, 100만 토큰당: 입력, 캐시된 입력, 출력). 2026-12-01에 OpenAI 모델 페이지에서 확인. 임베딩은 출시 때 가격
+# 비용 계산 (달러, 100만 토큰당: 입력, 캐시된 입력, 출력). 2026-12-13에 OpenAI 모델 페이지에서 확인. 임베딩은 출시 때 가격
+# gpt-5-mini·nano는 2026-12에 지원 종료(404)되어 5.4로 바꿈
 PRICES = {
-    "gpt-5-mini": (0.25, 0.025, 2.00),
-    "gpt-5-nano": (0.05, 0.005, 0.40),
+    "gpt-5.4-mini": (0.75, 0.075, 4.50),
+    "gpt-5.4-nano": (0.20, 0.02, 1.25),
     "text-embedding-3-small": (0.02, 0.02, 0.0),
 }
 KRW_PER_USD = float(os.getenv("KRW_PER_USD", "1350"))  # 2026-10-30 1,334원 기준 어림값
