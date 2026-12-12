@@ -6,7 +6,7 @@ LLM은 수정(patch)만 낸다. 수정을 상태에 적용하는 것(apply)은 �
 import copy
 
 from backend import db, llm
-from backend.schemas import CommunicatorOutput
+from backend.schemas import CommunicatorOutput, Limits, Patch
 
 INSTRUCTIONS = """너는 중고차 추천 서비스 "차 뭐사징?"의 커뮤니케이터다. 사용자와 대화하고, 설문(profile)과 마지막 메시지(message)를 읽어 지금 니즈 상태(needs, budget)에 대한 수정(patch)만 낸다. 니즈를 처음부터 다시 짜지 않는다. 금액은 만원이다.
 
@@ -20,9 +20,14 @@ intent
 patch
 - add_hard: 매물을 거르는 필수 조건. 사용자가 분명히 원하거나 싫다고 한 것만 넣는다. 한 항목에는 조건 한 가지만 담는다(모델과 트림, 연료와 연식은 각각 따로). 나중에 그 조건 하나만 빼고 셀 수 있어야 하기 때문이다.
   모델·세대·트림 이름과 기준은 사용자가 말한 그대로 적는다("무사고"와 "완전무사고"는 다르다).
-  예: "국산차만", "디젤 제외", "모델: 쏘나타 디 엣지", "트림 익스클루시브 이상", "2022년식 이후", "주행거리 5만km 이하", "완전무사고", "흰색", "가격 2,000 이하".
+  예: "국산차만", "디젤 제외", "모델: 쏘나타 디 엣지", "트림 익스클루시브 이상", "완전무사고", "흰색", "가격 2,000 이하(절대)".
   "쏘나타 디 엣지 익스클루시브 이상, 하이브리드로"는 "모델: 쏘나타 디 엣지", "트림 익스클루시브 이상", "연료: 하이브리드" 세 항목이다.
-  가격은 "절대 넘기지 마", "넘으면 안 돼"처럼 상한으로 말할 때만 add_hard에 넣는다. "~쯤", "예산 ~"은 budget_user다.
+  가격은 "절대 넘기지 마", "넘으면 안 돼"처럼 상한으로 말할 때만 add_hard에 넣는다. "~쯤", "예산 ~", "~ 이하로"는 budget_user다.
+- set_limits: 주행거리·연식처럼 숫자로 말한 기준. 매물을 딱 자르지 않고, 기준을 조금 넘어도 좋은 매물이면 추천할 수 있게 코드가 넓게 찾는다.
+  "5만km 이하" → mileage_max 50000, "2021년 이후", "21년식 이상" → year_min 2021, "2023년 이전" → year_max 2023. 이번에 말하지 않은 항목은 null.
+  "절대", "무조건", "넘으면 안 돼"처럼 넘으면 안 된다고 하면 set_limits 대신 add_hard에 넣는다(예: "주행거리 5만km 이하(절대)").
+  limits에 이미 있는 값과 같으면 넣지 않는다. screen_filters에 같은 항목이 있어도 사용자가 새로 말했으면 넣는다.
+- clear_limits: 숫자 기준을 없앨 때("주행거리는 상관없어") 지울 항목. 값만 바꾸면 set_limits에 새 값을 넣는다.
   screen_filters에 이미 있는 조건은 넣지 않는다.
 - remove_hard, remove_model_level, remove_listing_level: 사용자가 취소하거나 바꾼 기존 항목의 id. 바꾼 경우 새 항목은 add_*에 넣는다(예: "SUV 말고 세단" → 차종 SUV 항목 id 제거 + add_hard "차종: 세단").
   search_note의 제안(예: 등급 조건을 빼면 2대)에 동의하면 그 조건의 id를 지운다.
@@ -70,6 +75,7 @@ def run(state):
         "selected_listing": selected,
         "needs": {"hard": _items(needs["hard"]), "model_level": _items(needs["model_level"]),
                   "listing_level": _items(needs["listing_level"]), "rejected": needs["rejected"]},
+        "limits": state.get("limits") or {},
         "budget": {"user": budget.get("user"), "notes": budget.get("notes", []), "proceed": budget.get("proceed", False),
                    "declined": budget.get("declined", False),
                    "agent": agent and {k: agent[k] for k in ("budget", "stance", "reason")}},
@@ -80,10 +86,20 @@ def run(state):
     return llm.parse("communicator", INSTRUCTIONS, data, CommunicatorOutput)
 
 
+def filters_only():
+    """화면에서 조건만 바꾸고 바로 다시 추천해 달라고 한 턴. 읽을 말이 없어 LLM을 부르지 않고 추천으로 보낸다."""
+    patch = Patch(add_hard=[], remove_hard=[], set_limits=Limits(mileage_max=None, year_min=None, year_max=None),
+                  clear_limits=[], add_model_level=[], remove_model_level=[], add_listing_level=[], remove_listing_level=[],
+                  add_rejected=[], budget_user=None, add_notes=[], proceed=False, decline_budget=False)
+    return CommunicatorOutput(intent="recommend", patch=patch, target_model=None, target_topic=None, target_ranks=[], reply=None)
+
+
 def apply(state, out):
-    """수정을 상태에 적용한 (needs, budget, next_id). 설문을 보낸 턴에 들어온 항목은 출처를 profile로 둔다."""
+    """수정을 상태에 적용한 (needs, budget, limits, next_id). 설문을 보낸 턴에 들어온 항목은 출처를 profile로 둔다."""
     needs, budget, next_id = copy.deepcopy(state["needs"]), copy.deepcopy(state["budget"]), state["next_id"]
     patch = out.patch
+    limits = {k: v for k, v in (state.get("limits") or {}).items() if k not in set(patch.clear_limits)}
+    limits.update({k: v for k, v in patch.set_limits.model_dump().items() if v is not None and v > 0})
     source = "profile" if state["turn"].get("profile_submitted") and not state["turn"].get("message") else "chat"
 
     for kind, add, remove in [("hard", patch.add_hard, patch.remove_hard),
@@ -111,4 +127,4 @@ def apply(state, out):
         budget["proceed"] = True
     if patch.decline_budget:
         budget["declined"] = True
-    return needs, budget, next_id
+    return needs, budget, limits, next_id

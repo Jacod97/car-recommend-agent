@@ -57,6 +57,57 @@ def facts(profile, budget_user=None):
     return result
 
 
+def _summary(plan, user, line_price):
+    """계산 결과 한 줄. 예산 판단(stance)에 따라 다르다."""
+    budget = plan["budget"]
+    if plan["stance"] == "unaffordable":
+        return "지금 소득으로는 차량비 부담이 커요."
+    if not user:
+        return f"최대 예산 {budget:,}만원을 권장해요."
+    if budget < user:
+        return f"희망 {user:,.0f}만원보다 {user - budget:,.0f}만원 낮은 {budget:,}만원을 최대 예산으로 권장해요."
+    if budget > user:
+        return f"희망 {user:,.0f}만원보다 여유가 있어 {budget:,}만원까지 함께 봐요."
+    if line_price >= user:
+        return f"희망 {user:,.0f}만원은 무리 없는 범위예요."
+    return f"희망 {user:,.0f}만원으로 찾아요."
+
+
+def explain(profile, plan, user_budget=None):
+    """예산 계산 안내: 화면이 수식으로 그릴 입력값과 단계별 결과, 한 줄 요약. 처음 예산을 정할 때 한 번 보여 준다.
+    plan: 재무 플래너의 판단(financial_planner.run). 플래너가 사정을 보고 계산과 다른 예산을 정했으면 그 이유를 note로 붙인다."""
+    f = facts(profile)
+    if f is None or plan is None:
+        return None
+    loan = max(0.0, f["burden_line"] - MAINTENANCE_MONTHLY) * _annuity(LOAN_MONTHS, LOAN_RATE)
+    adjusted = plan["stance"] != "unaffordable" and plan["budget"] != f["price_at_line"]
+    return {
+        "inputs": {
+            "annual_salary": profile["annual_salary"],
+            "take_home_ratio": TAKE_HOME_RATIO,
+            "fixed_expense_monthly": profile.get("fixed_expense_monthly") or 0,
+            "car_budget_ratio": CAR_BUDGET_RATIO,
+            "maintenance_monthly": MAINTENANCE_MONTHLY,
+            "loan_months": LOAN_MONTHS,
+            "loan_rate": LOAN_RATE,
+            "cash": f["cash"],
+            "transfer_cost_ratio": TRANSFER_COST_RATIO,
+        },
+        "values": {
+            "take_home_monthly": f["take_home_monthly"],  # 월 실수령
+            "monthly_room": f["monthly_room"],            # 월 여유
+            "burden_line": f["burden_line"],              # 차에 쓸 수 있는 월 한도 (할부 + 유지비)
+            "loan": round(loan),                          # 그 한도로 갚을 수 있는 할부 원금
+            "price_at_line": f["price_at_line"],          # 무리 없는 최대 차값
+        },
+        "budget": plan["budget"],
+        "user_budget": user_budget,
+        "stance": plan["stance"],
+        "summary": _summary(plan, user_budget, f["price_at_line"]),
+        "note": plan["reason"] if adjusted else None,
+    }
+
+
 def burden(price, profile):
     """매물 한 대의 월 부담과 월 여유 대비 비율. 연봉을 모르면 월 부담만."""
     cost = monthly_cost(price, profile.get("cash") or 0)

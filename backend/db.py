@@ -235,11 +235,12 @@ def check_fragment(sql):
     return sql
 
 
-def assemble(filters=None, conditions=(), models=(), price_limit=None, rejected=()):
-    """검색 조건 합치기: 화면 필터 + 필수 조건의 조건식 + 후보 모델 + 검색 예산 + 거절 매물 제외. (WHERE 절, 매개변수)."""
+def assemble(filters=None, conditions=(), models=(), price_limit=None, rejected=(), limits=()):
+    """검색 조건 합치기: 화면 필터 + 필수 조건의 조건식 + 넓힌 숫자 기준 + 후보 모델 + 검색 예산 + 거절 매물 제외. (WHERE 절, 매개변수).
+    limits: tools/limits.py가 만든 조건식. 필수 조건을 하나씩 빼 볼 때도 그대로 남도록 conditions와 따로 받는다."""
     parts, params = filter_parts(filters) if filters else ([], [])
     parts = list(parts)
-    parts += [f"({check_fragment(sql)})" for sql in conditions]
+    parts += [f"({check_fragment(sql)})" for sql in [*conditions, *limits]]
     if models:
         parts.append(f"model_group IN ({', '.join('?' * len(models))})")
         params.extend(models)

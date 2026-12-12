@@ -16,11 +16,12 @@ from backend.agents import communicator, financial_planner, review, sql_agent
 from backend.agents.recommend import recommender, shortlist
 from backend.config import ENOUGH, FEW, PRICE_SEARCH_RATIO
 from backend.schemas import Filters
-from backend.tools import scoring
+from backend.tools import finance, scoring
+from backend.tools import limits as soft_limits
 
 PIPELINE = ["finance", "sql", "shortlist", "recommend"]
 FINANCE_FIELDS = ("annual_salary", "fixed_expense_monthly", "cash")
-SAVED = ["profile", "filters", "needs", "budget", "models", "search", "shortlist", "picks", "next_id", "pending"]
+SAVED = ["profile", "filters", "needs", "budget", "limits", "models", "search", "shortlist", "picks", "next_id", "pending"]
 TITLE_LENGTH = 20
 
 
@@ -29,6 +30,7 @@ class State(TypedDict, total=False):
     filters: dict
     needs: dict              # hard [{id, text, sql, rows, source}], model_level, listing_level [{id, text, source}], rejected
     budget: dict             # user, user_source, notes, proceed, declined, agent(재무 판단), search(검색 예산)
+    limits: dict             # 대화에서 말한 숫자 기준 {mileage_max, year_min, year_max}. 화면 필터의 숫자 항목과 합쳐 넓게 본다
     models: dict | None      # 후보 모델 {list: [{model, evidence}], reason, for: 고를 때의 모델 수준 니즈}
     search: dict | None      # {count, note, without, price_limit, models}
     shortlist: dict | None   # {criteria, reason, items: [{key, score}]}
@@ -42,7 +44,7 @@ class State(TypedDict, total=False):
 def new_state():
     return {"profile": {}, "filters": {}, "needs": {"hard": [], "model_level": [], "listing_level": [], "rejected": []},
             "budget": {"user": None, "notes": [], "proceed": False, "declined": False, "agent": None, "search": None},
-            "models": None, "search": None, "shortlist": None, "picks": [], "next_id": 1, "pending": []}
+            "limits": {}, "models": None, "search": None, "shortlist": None, "picks": [], "next_id": 1, "pending": []}
 
 
 def progress(text):
@@ -68,6 +70,11 @@ def search_price_limit(budget):
     return round(budget["search"] * (1 if unaffordable else PRICE_SEARCH_RATIO))
 
 
+def soft(state):
+    """지금 걸린 숫자 기준: 화면 필터의 숫자 항목 + 대화에서 말한 숫자 기준 (tools/limits.py)."""
+    return soft_limits.merge(state["filters"], state.get("limits"))
+
+
 # 라우터 (코드)
 
 
@@ -91,6 +98,8 @@ def changes(before, after, turn):
             found.add(kind)
     if before["needs"]["rejected"] != after["needs"]["rejected"]:
         found.add("rejected")
+    if (before.get("limits") or {}) != (after.get("limits") or {}):
+        found.add("limits")
     return found
 
 
@@ -105,7 +114,7 @@ def route(intent, found, state):
     has_salary = state["profile"].get("annual_salary") is not None
     if "finance" in found and has_salary:
         start = "finance"
-    elif found & {"finance", "proceed", "hard", "filters", "model_level"}:
+    elif found & {"finance", "proceed", "hard", "filters", "model_level", "limits"}:
         start = "sql"
     elif "listing_level" in found and state.get("search"):
         start = "shortlist"
@@ -130,8 +139,9 @@ def route(intent, found, state):
 
 
 def has_budget(state):
-    """예산을 정할 정보가 있는지: 희망 가격, 연봉, 가격 상한 필수 조건 중 하나."""
+    """예산을 정할 정보가 있는지: 희망 가격, 연봉, 가격 상한(필수 조건이나 화면 필터) 중 하나."""
     return bool(state["budget"].get("user") or state["profile"].get("annual_salary") is not None
+                or soft(state).get("price_max")
                 or any("price" in (i.get("sql") or "") or "가격" in i["text"] for i in state["needs"]["hard"]))
 
 
@@ -154,34 +164,44 @@ def advance(state, current, update):
 
 
 def communicator_node(state):
-    progress("질문 파악 중")
-    out = communicator.run(state)
-    needs, budget, next_id = communicator.apply(state, out)
+    turn = state["turn"]
+    if turn.get("message") or turn.get("profile_submitted"):
+        progress("질문 파악 중")
+        out = communicator.run(state)
+    else:  # 화면에서 조건만 바꾸고 바로 다시 추천해 달라고 함
+        progress("바꾼 조건 반영 중")
+        out = communicator.filters_only()
+    needs, budget, limits, next_id = communicator.apply(state, out)
     if state["profile"].get("annual_salary") is None:
         budget["agent"] = None  # 연봉을 모르면 재무 판단이 없다
-    found = changes(state["turn"]["before"], {"needs": needs, "budget": budget}, state["turn"])
+    found = changes(state["turn"]["before"], {"needs": needs, "budget": budget, "limits": limits}, state["turn"])
     found |= set(state.get("pending") or [])  # 지난 턴에 바뀌고 아직 추천에 반영하지 않은 것
     if any(c.get("sql") is None for c in needs["hard"]):
         found.add("hard")  # 조건식이 아직 없는 필수 조건 (설문을 다시 보내 새로 들어온 조건 등)
-    plan = route(out.intent, found, {**state, "needs": needs, "budget": budget})
+    plan = route(out.intent, found, {**state, "needs": needs, "budget": budget, "limits": limits})
     turn = {**state["turn"], "intent": out.intent, "target_model": out.target_model, "target_topic": out.target_topic,
             "target_ranks": out.target_ranks,
             "reply": out.reply, "changes": sorted(found), "plan": plan}
     trace.log("라우터", {"intent": out.intent, "changes": sorted(found), "plan": plan,
                        "needs": {k: [i["text"] for i in needs[k]] for k in ("hard", "model_level", "listing_level")},
-                       "rejected": needs["rejected"], "budget": {k: budget.get(k) for k in ("user", "notes", "proceed")}})
-    return Command(goto=plan[0], update={"needs": needs, "budget": budget, "next_id": next_id, "turn": turn,
+                       "rejected": needs["rejected"], "budget": {k: budget.get(k) for k in ("user", "notes", "proceed")},
+                       "limits": limits})
+    return Command(goto=plan[0], update={"needs": needs, "budget": budget, "limits": limits, "next_id": next_id, "turn": turn,
                                          "pending": sorted(found)})
 
 
 def finance_node(state):
     progress("예산 계산 중")
+    first = state["budget"].get("agent") is None
     budget = {**state["budget"], "agent": financial_planner.run(state["profile"], state["budget"])}
     agent = budget["agent"]
     trace.log("재무 판단", agent)
+    update = {"budget": budget}
+    if first and agent:  # 예산 계산식은 처음 정할 때 한 번만 보여 준다. 그 뒤로는 사용자가 말해서 바뀐다
+        update["turn"] = {**state["turn"], "budget_notice": finance.explain(state["profile"], agent, budget.get("user"))}
     if agent and agent["stance"] == "unaffordable" and not budget.get("proceed"):
-        return finish(state, {"budget": budget}, text=agent["reason"], type="clarification")
-    return advance(state, "finance", {"budget": budget})
+        return finish({**state, **update}, update, text=agent["reason"], type="clarification")
+    return advance(state, "finance", update)
 
 
 def unaffordable_node(state):
@@ -195,9 +215,11 @@ def ask_budget_node(state):
 
 
 def _base(state, needs=None, price_limit=None):
+    """검색 조건. 화면 필터의 숫자 항목은 딱 자르지 않고 대화의 숫자 기준과 합쳐 넓힌 조건식으로 건다."""
     needs = needs or state["needs"]
-    return {"filters": Filters(**state["filters"]), "conditions": [c["sql"] for c in needs["hard"] if c.get("sql")],
-            "price_limit": price_limit, "rejected": needs["rejected"]}
+    filters = {k: v for k, v in state["filters"].items() if k not in soft_limits.FIELDS}
+    return {"filters": Filters(**filters), "conditions": [c["sql"] for c in needs["hard"] if c.get("sql")],
+            "limits": soft_limits.search_conditions(soft(state)), "price_limit": price_limit, "rejected": needs["rejected"]}
 
 
 def _choose_models(state, needs, base, count_with, found):
@@ -215,7 +237,7 @@ def _choose_models(state, needs, base, count_with, found):
     return sql_agent.select_models(needs, catalog, count_with)
 
 
-def _relax(base, names, needs, filters):
+def _relax(base, names, needs, filters, chat_limits):
     """조건을 하나씩 뺐을 때의 매물 수."""
     result = []
     for c in needs["hard"]:
@@ -227,7 +249,8 @@ def _relax(base, names, needs, filters):
         result.append({"text": f"검색 가격 {base['price_limit']:,}만원 이하 조건 없이",
                        "count": db.count(*db.assemble(**{**base, "price_limit": None}, models=names))})
     if filters:
-        result.append({"text": "화면 필터 없이", "count": db.count(*db.assemble(**{**base, "filters": None}, models=names))})
+        without_screen = {**base, "filters": None, "limits": soft_limits.search_conditions(chat_limits or {})}
+        result.append({"text": "화면 필터 없이", "count": db.count(*db.assemble(**without_screen, models=names))})
     return result
 
 
@@ -261,7 +284,7 @@ def sql_node(state):
     count = count_with(names)
     note = without = None
     if count < FEW:
-        without = _relax(base, names, needs, state["filters"])
+        without = _relax(base, names, needs, state["filters"], state.get("limits"))
         note = sql_agent.write_note(needs, count, without)
     search = {"count": count, "note": note, "without": without, "price_limit": price_limit, "models": names}
     trace.log("검색", {"conditions": [(c["text"], c["sql"], c["rows"]) for c in needs["hard"]], "models": names,
@@ -284,8 +307,8 @@ def _shortlist_update(state, criteria, reason, top):
 def shortlist_node(state):
     progress("점수 계산 중")
     rows = _fetch(state)
-    criteria, reason = shortlist.run(rows, state["needs"], state["budget"])
-    top = scoring.rank(rows, criteria, state["needs"]["rejected"])
+    criteria, reason = shortlist.run(rows, state["needs"], state["budget"], soft(state))
+    top = scoring.rank(rows, criteria, state["needs"]["rejected"], soft(state))
     trace.log("선별", {"criteria": criteria, "reason": reason, "top": [(db.key(r), r["name"], r["price"], r["score"]) for r in top]})
     if not top:
         return finish(state, text="조건에 맞는 매물을 모두 보여 드렸어요. 조건을 바꿔 볼까요?", type="recommendation")
@@ -297,7 +320,7 @@ def rescore_node(state):
     progress("다시 고르는 중")
     rows = _fetch(state)
     old = state["shortlist"]
-    top = scoring.rank(rows, old["criteria"], state["needs"]["rejected"])
+    top = scoring.rank(rows, old["criteria"], state["needs"]["rejected"], soft(state))
     if not top:
         return finish(state, text="조건에 맞는 매물을 모두 보여 드렸어요. 조건을 바꿔 볼까요?", type="recommendation")
     return advance(state, "rescore", _shortlist_update(state, old["criteria"], old["reason"], top))
@@ -308,9 +331,12 @@ def recommend_node(state):
     items = state["shortlist"]["items"]
     rows = db.get_by_keys([i["key"] for i in items])
     ordered = [{**rows[i["key"]], "score": i["score"]} for i in items if i["key"] in rows]
-    text, picks = recommender.run(ordered, state["needs"], state["budget"], state["profile"], (state.get("search") or {}).get("note"))
+    limits = soft(state)
+    text, picks = recommender.run(ordered, state["needs"], state["budget"], state["profile"], (state.get("search") or {}).get("note"),
+                                  limits)
     by_key = {db.key(r): r for r in ordered}
-    recommendations = [{"rank": p["rank"], "listing": db.to_listing(by_key[p["key"]]), "reason": p["reason"]} for p in picks]
+    recommendations = [{"rank": p["rank"], "listing": db.to_listing(by_key[p["key"]]), "reason": p["reason"],
+                        "exceeds": recommender.exceeds(by_key[p["key"]], limits, state["budget"])} for p in picks]
     stored = [{**p, "name": by_key[p["key"]]["name"], "price": by_key[p["key"]]["price"]} for p in picks]
     return finish(state, {"picks": stored}, text=text, type="recommendation", recommendations=recommendations)
 
@@ -381,10 +407,14 @@ def _handle(session, request):
     state = copy.deepcopy(session.state)
     turn = {"message": request.message, "profile_submitted": request.profile is not None,
             "selected_listing": request.selected_listing.model_dump() if request.selected_listing else None,
-            "before": {"needs": copy.deepcopy(state["needs"]), "budget": copy.deepcopy(state["budget"])}}
+            "before": {"needs": copy.deepcopy(state["needs"]), "budget": copy.deepcopy(state["budget"]),
+                       "limits": copy.deepcopy(state.setdefault("limits", {}))}}
     if request.filters is not None:
         filters = request.filters.model_dump(exclude_defaults=True)
         turn["filters_changed"] = filters != state["filters"]
+        for name in soft_limits.FIELDS:  # 화면에서 새로 바꾼 숫자 항목은 대화에서 말한 같은 항목보다 앞선다
+            if filters.get(name) is not None and filters.get(name) != state["filters"].get(name):
+                state["limits"].pop(name, None)
         state["filters"] = filters
         if turn["filters_changed"]:  # 검색 조건을 바꾸면 현재 추천을 비운다
             session.active_recommendations, state["picks"] = [], []
@@ -421,7 +451,7 @@ def _handle(session, request):
         title = request.message or (f"{summary} 상담" if summary else "추천 상담")
         session.title = title if len(title) <= TITLE_LENGTH else title[:TITLE_LENGTH] + "…"
     message = session.add_message("assistant", out["reply"], type=out["type"], recommendations=recommendations,
-                                  citations=out["citations"])
+                                  citations=out["citations"], budget_notice=out.get("budget_notice"))
     trace.log(f"답변 ({out.get('intent')} → {out['type']}, 노드 {out.get('plan')})", {
         "text": out["reply"],
         "recommendations": [{"rank": r["rank"], "key": f"{r['listing']['source']}:{r['listing']['id']}", "name": r["listing"]["name"],

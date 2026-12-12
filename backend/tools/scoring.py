@@ -5,6 +5,7 @@ import statistics
 from collections import Counter
 
 from backend.config import DEFAULT_WEIGHTS, TOP_N
+from backend.tools import limits as soft_limits
 
 ACCIDENT_SCORES = {"완전무사고": 1.0, "단순교환무사고": 0.7, "사고": 0.1}
 UNKNOWN = 0.5  # 정보가 빈 항목은 중간값
@@ -53,8 +54,9 @@ def default_criteria(reference_budget=None):
             "reference_budget": reference_budget, "per_model_max": 6}
 
 
-def rank(rows, criteria, rejected=()):
-    """점수 상위 TOP_N대. 모델마다 per_model_max대까지 (모델이 적으면 TOP_N대를 채울 만큼 늘린다)."""
+def rank(rows, criteria, rejected=(), limits=None):
+    """점수 상위 TOP_N대. 모델마다 per_model_max대까지 (모델이 적으면 TOP_N대를 채울 만큼 늘린다).
+    limits: 숫자 기준(tools/limits.py). 기준을 넘은 매물은 넘은 만큼 점수를 깎는다."""
     rejected = set(rejected)
     rows = [dict(r) for r in rows if f"{r['source']}:{r['id']}" not in rejected]
     if not rows:
@@ -66,7 +68,8 @@ def rank(rows, criteria, rejected=()):
     years = (min(r["year"] for r in rows), max(r["year"] for r in rows))
     for r in rows:
         r["scores"] = {k: round(v, 3) for k, v in components(r, criteria, years).items()}
-        r["score"] = round(sum(weights[k] * v for k, v in r["scores"].items()) / total, 4)
+        score = sum(weights[k] * v for k, v in r["scores"].items()) / total
+        r["score"] = round(max(0.0, score - soft_limits.penalty(r, limits or {})), 4)
     rows.sort(key=lambda r: (-r["score"], r["source"], r["id"]))
 
     model_max = max(int(criteria["per_model_max"]), math.ceil(TOP_N / len({r["model_group"] for r in rows})))
@@ -98,9 +101,9 @@ def summarize(rows):
     }
 
 
-def score(rows, criteria, rejected=()):
+def score(rows, criteria, rejected=(), limits=None):
     """점수 도구의 결과: 상위 30대 요약과 앞쪽 5대."""
-    top = rank(rows, criteria, rejected)
+    top = rank(rows, criteria, rejected, limits)
     return {"summary": summarize(top), "top5": [
         {"name": r["name"], "price": r["price"], "year": r["year"], "mileage": r["mileage"], "fuel": r["fuel"],
          "score": r["score"]} for r in top[:5]]}

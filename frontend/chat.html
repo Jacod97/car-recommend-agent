@@ -88,9 +88,9 @@
 
         <div class="filter-bar">
           <div id="filter-chips" class="filter-chips"></div>
-          <a id="edit-filters-link" class="filter-edit" href="search.html">
+          <button id="edit-filters-button" class="filter-edit" type="button" disabled>
             <svg aria-hidden="true"><use href="#filter-icon"></use></svg>조건 수정
-          </a>
+          </button>
         </div>
 
         <div class="panel-body">
@@ -99,11 +99,42 @@
             <p>조건에 맞는 매물이 없어요.</p>
           </div>
         </div>
+
+        <div id="filter-drawer" class="filter-drawer" hidden>
+          <div class="filter-drawer-header">
+            <h2>조건</h2>
+            <button id="close-drawer-button" class="icon-button" type="button" aria-label="닫기">
+              <svg aria-hidden="true"><use href="#close-icon"></use></svg>
+            </button>
+          </div>
+          <div id="drawer-filters" class="filter-drawer-body"></div>
+          <div class="filter-drawer-footer">
+            <button id="drawer-reset-button" class="secondary-button" type="button">초기화</button>
+            <button id="drawer-apply-button" class="primary-button" type="button">적용</button>
+          </div>
+        </div>
       </section>
     </div>
   </div>
 
+  <dialog id="apply-dialog" class="consult-dialog apply-dialog" aria-labelledby="apply-dialog-title">
+    <form method="dialog">
+      <div class="dialog-top">
+        <h2 id="apply-dialog-title">조건을 바꿨어요</h2>
+        <button class="icon-button" value="cancel" aria-label="닫기">
+          <svg aria-hidden="true"><use href="#close-icon"></use></svg>
+        </button>
+      </div>
+      <div id="apply-dialog-chips" class="dialog-chips"></div>
+      <div class="dialog-actions">
+        <button id="apply-within-button" class="secondary-button" type="button">추천 안에서 보기</button>
+        <button id="apply-recommend-button" class="primary-button" type="button">다시 추천</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="common.js"></script>
+  <script src="filter-panel.js"></script>
   <script src="chat.js"></script>
 </body>
 </html>

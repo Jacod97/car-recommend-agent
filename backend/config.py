@@ -48,6 +48,11 @@ RECOMMEND_COUNT = 5
 SAME_MODEL_MAX = 2        # 추천 5대 중 같은 모델 최대 대수 (모델이 적으면 늘림)
 DEFAULT_WEIGHTS = {"price": 0.2, "value": 0.15, "year": 0.15, "mileage": 0.15, "accident": 0.15, "history": 0.1, "fuel": 0.1}
 
+# 숫자 기준(가격·연식·주행거리)은 딱 자르지 않는다. 5만km 이하라고 해도 5.5만km의 좋은 매물은 추천할 수 있어야 한다.
+# 검색은 이만큼 넓혀서 하고, 기준을 넘은 만큼 점수를 깎는다 (tools/limits.py). "절대"처럼 말한 기준만 필수 조건으로 자른다
+SOFT_LIMIT_TOLERANCE = {"price": 0.2, "mileage": 0.2, "year": 1}  # 가격·주행거리는 기준의 비율, 연식은 햇수
+SOFT_LIMIT_PENALTY = 0.15  # 허용 끝까지 넘었을 때 깎는 점수 (총점 0~1)
+
 # 재무 (docs/updated-agent-design.md "재무 플래너 · 기준")
 TAKE_HOME_RATIO = 0.83      # 연봉 → 실수령
 CAR_BUDGET_RATIO = 0.30     # 차량비(할부 + 유지비)가 월 여유의 이 비율을 넘으면 무리

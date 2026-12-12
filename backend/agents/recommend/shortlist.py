@@ -15,6 +15,7 @@ INSTRUCTIONS = """너는 중고차 추천의 선별 에이전트다. 검색된 �
   avoid_fuels에는 니즈가 피하라고 한 연료만 넣는다(예: "디젤은 피함" → 디젤). 선호 연료가 아니라는 이유로 다른 연료를 피하지 않는다.
 - 오래 탈 차이거나 가족용이면 accident와 history를 올린다.
 - reference_budget: 가격 점수의 기준. 재무 판단 예산(budget.agent.budget)이 있으면 보통 그것, 없으면 희망 가격(budget.user). 둘 다 없으면 null(가격 점수 없이 시세 대비로 본다).
+- limits: 사용자가 정한 숫자 기준(가격·연식·주행거리). 코드가 기준을 넘은 만큼 점수를 깎으니 가중치로 따로 반영하지 않아도 된다.
 - per_model_max: 30대 안에서 한 모델이 차지할 최대 대수. 보통 6. 검색된 모델이 적으면 늘린다.
 - score 도구로 결과 요약(모델·가격·연료 분포)을 보고, 한쪽으로 쏠렸거나 니즈와 맞지 않으면 기준을 고쳐 한 번 더 부를 수 있다.
 - reason: 기준을 그렇게 정한 이유 1~2문장.
@@ -35,8 +36,9 @@ def _clean(criteria, fuels):
     return c
 
 
-def run(rows, needs, budget):
-    """(기준, 이유). rows: 검색된 매물."""
+def run(rows, needs, budget, limits=None):
+    """(기준, 이유). rows: 검색된 매물. limits: 숫자 기준(tools/limits.py)."""
+    limits = limits or {}
     fuels = db.column_values()["fuel"]
     agent = budget.get("agent") or {}
     reference = agent.get("budget") or budget.get("user")
@@ -47,10 +49,11 @@ def run(rows, needs, budget):
         "listings_summary": scoring.summarize(rows),
         "default_criteria": scoring.default_criteria(reference),
         "fuels": fuels,
+        "limits": limits,
     }
 
     def score(**criteria):
-        return scoring.score(rows, _clean(criteria, fuels), needs["rejected"])
+        return scoring.score(rows, _clean(criteria, fuels), needs["rejected"], limits)
 
     tools = [llm.tool("score", Criteria, "점수 기준 → 상위 30대 요약(모델별 대수, 가격·연식 분포, 연료)과 앞쪽 5대", score)]
     out = llm.parse("shortlist", INSTRUCTIONS, data, ShortlistOutput, tools=tools, max_rounds=2)

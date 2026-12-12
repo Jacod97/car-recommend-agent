@@ -13,6 +13,11 @@ const state = {
   filters: filtersFromParameters(parameters),
   filtersChanged: false, // 바뀐 필터는 다음 메시지에 실어 보낸다
   recommendations: [],
+  filterRecommendations: false, // "추천 안에서 보기": 받아 둔 추천을 지금 필터로만 거른다. 새 추천이 오면 푼다
+  facets: null, // 필터 선택지 (GET /listings?include_facets=true)
+  draft: null, // 필터 서랍에서 고치는 중인 필터
+  drawerPanel: null,
+  pendingFilters: null, // 팝업에서 쓸 곳을 고르기 전의 새 필터
   sort: "recommended",
   title: "새 상담",
   messageCount: 0,
@@ -39,7 +44,16 @@ const elements = {
   sortSelect: document.getElementById("sort-select"),
   closePanelButton: document.getElementById("close-panel-button"),
   filterChips: document.getElementById("filter-chips"),
-  editFiltersLink: document.getElementById("edit-filters-link"),
+  editFiltersButton: document.getElementById("edit-filters-button"),
+  filterDrawer: document.getElementById("filter-drawer"),
+  drawerFilters: document.getElementById("drawer-filters"),
+  closeDrawerButton: document.getElementById("close-drawer-button"),
+  drawerResetButton: document.getElementById("drawer-reset-button"),
+  drawerApplyButton: document.getElementById("drawer-apply-button"),
+  applyDialog: document.getElementById("apply-dialog"),
+  applyDialogChips: document.getElementById("apply-dialog-chips"),
+  applyWithinButton: document.getElementById("apply-within-button"),
+  applyRecommendButton: document.getElementById("apply-recommend-button"),
   listingGrid: document.getElementById("listing-grid"),
   emptyState: document.getElementById("empty-state"),
 };
@@ -99,8 +113,95 @@ function addMessage(role, text) {
   return message;
 }
 
+// 예산 계산식: 처음 예산을 정한 답변에 한 번 붙는다(budget_notice). 수식은 MathML로 그려 기호가 깨지지 않게 한다
+
+const MATH_NAMESPACE = "http://www.w3.org/1998/Math/MathML";
+
+function mathElement(tag, ...children) {
+  const element = document.createElementNS(MATH_NAMESPACE, tag);
+  element.append(...children);
+  return element;
+}
+
+const formatNumber = (value) => Number(value).toLocaleString("ko-KR", { maximumFractionDigits: 2 });
+const mn = (value) => mathElement("mn", formatNumber(value));
+const mo = (symbol) => mathElement("mo", symbol);
+// 괄호가 옆 분수 높이만큼 늘어나지 않게 감싼 것 안에서만 쓴다
+const parenthesized = (...children) => {
+  const [open, close] = [mo("("), mo(")")];
+  open.setAttribute("stretchy", "false");
+  close.setAttribute("stretchy", "false");
+  return mrow(open, ...children, close);
+};
+const mi = (name) => mathElement("mi", name);
+const mrow = (...children) => mathElement("mrow", ...children);
+const fraction = (numerator, denominator) => mathElement("mfrac", mrow(...numerator), mrow(...denominator));
+
+function formula(...children) {
+  const element = mathElement("math", mrow(...children));
+  element.setAttribute("display", "inline");
+  return element;
+}
+
+function formulaStep(label, hint, expression, result, approximate = false) {
+  const step = createElement("div", "formula-step");
+  const title = createElement("p", "formula-label", label);
+  if (hint) title.append(createElement("span", "formula-hint", hint));
+  const line = createElement("p", "formula-line");
+  line.append(formula(...expression, mo(approximate ? "≈" : "="), mn(result)), createElement("span", "formula-unit", "만원"));
+  step.append(title, line);
+  return step;
+}
+
+function createBudgetNotice(notice) {
+  const { inputs, values } = notice;
+  const box = createElement("section", "budget-notice");
+  box.setAttribute("aria-label", "예산 계산");
+  box.append(createElement("p", "budget-notice-title", "예산 계산"), createElement("p", "budget-notice-summary", notice.summary));
+
+  const steps = createElement("div", "formula-steps");
+  const monthlyRate = fraction([mn(inputs.loan_rate)], [mn(12)]);
+  const annuity = fraction(
+    [mn(1), mo("−"), mathElement("msup", parenthesized(mn(1), mo("+"), mi("r")), mrow(mo("−"), mn(inputs.loan_months)))],
+    [mi("r")],
+  );
+  const canLoan = values.burden_line > inputs.maintenance_monthly;
+  steps.append(
+    formulaStep("월 실수령", "연봉에서 세금·보험료를 뺀 월급", [fraction([mn(inputs.annual_salary), mo("×"), mn(inputs.take_home_ratio)], [mn(12)])], values.take_home_monthly),
+    formulaStep("월 여유", "실수령 − 고정 지출", [mn(values.take_home_monthly), mo("−"), mn(inputs.fixed_expense_monthly)], values.monthly_room),
+    formulaStep("차에 쓸 월 한도", "할부 + 유지비", [mn(values.monthly_room), mo("×"), mn(inputs.car_budget_ratio)], values.burden_line),
+    canLoan
+      ? formulaStep(
+          "할부 가능 금액",
+          `월 한도에서 유지비 ${formatNumber(inputs.maintenance_monthly)}만원을 빼고 ${inputs.loan_months}개월 할부`,
+          [parenthesized(mn(values.burden_line), mo("−"), mn(inputs.maintenance_monthly)), mo("×"), annuity],
+          values.loan,
+          true,
+        )
+      : formulaStep("할부 가능 금액", "유지비만으로 월 한도를 넘음", [mn(values.burden_line), mo("−"), mn(inputs.maintenance_monthly), mo("<"), mn(0)], 0),
+    formulaStep(
+      "무리 없는 최대 차값",
+      "현금을 더하고 이전·등록비를 뺀 차값",
+      [fraction([mn(values.loan), mo("+"), mn(inputs.cash)], [mn(1 + inputs.transfer_cost_ratio)])],
+      values.price_at_line,
+      true,
+    ),
+  );
+  box.append(steps);
+
+  const rate = createElement("p", "budget-notice-foot");
+  rate.append(formula(mi("r"), mo("="), monthlyRate), ` 연 ${formatNumber(inputs.loan_rate * 100)}% 월 이율 · 유지비는 보험·유류·정비`);
+  box.append(rate);
+  if (notice.note) box.append(createElement("p", "budget-notice-note", notice.note));
+  return box;
+}
+
 // 에이전트 답변. 추천이면 옆 목록을 추천 매물로 바꾼다
 function renderReply(reply, openRecommendations = true) {
+  if (reply.budget_notice) {
+    if (state.messageCount === 0) showConversation();
+    elements.chatMessages.append(createBudgetNotice(reply.budget_notice));
+  }
   const message = addMessage("agent", reply.text);
   if (reply.citations?.length > 0) {
     const list = createElement("ul", "message-citations");
@@ -117,6 +218,7 @@ function renderReply(reply, openRecommendations = true) {
   }
   if (reply.type === "recommendation") {
     state.recommendations = reply.recommendations;
+    state.filterRecommendations = false;
     if (openRecommendations) {
       state.sort = "recommended";
       elements.sortSelect.value = state.sort;
@@ -278,6 +380,61 @@ function changeFilters() {
   openPanel();
 }
 
+// 바뀐 필터를 반영한다. 받아 둔 추천이 있으면 다시 추천받을지, 추천 안에서 거를지 팝업으로 묻는다
+function commitFilters(next) {
+  if (sameFilters(next, state.filters)) return;
+  if (state.recommendations.length === 0 || state.busy) {
+    state.filters = next;
+    changeFilters();
+    return;
+  }
+  state.pendingFilters = next;
+  const labels = describeFilters(next).map((item) => item.label);
+  elements.applyDialogChips.replaceChildren(
+    ...(labels.length > 0 ? labels : ["조건 없음"]).map((label) => createElement("span", "dialog-chip", label)),
+  );
+  elements.applyDialog.showModal();
+}
+
+// 다시 추천: 바꾼 조건만 보낸다(메시지 없이)
+function recommendWithFilters() {
+  state.filters = state.pendingFilters;
+  state.pendingFilters = null;
+  state.filtersChanged = false;
+  elements.applyDialog.close();
+
+  const labels = describeFilters(state.filters).map((item) => item.label);
+  const line = createElement("div", "message-filters");
+  line.append(createIcon("filter-icon"), (labels.length > 0 ? labels : ["조건 없음"]).join(" · "));
+  if (state.messageCount === 0) showConversation();
+  elements.chatMessages.append(line);
+  renderListings();
+  send({ filters: filtersToApi(state.filters) });
+}
+
+// 추천 안에서 보기: 에이전트에는 다음 메시지 때 알린다
+function filterWithinRecommendations() {
+  state.filters = state.pendingFilters;
+  state.pendingFilters = null;
+  state.filtersChanged = true;
+  state.filterRecommendations = true;
+  state.sort = "recommended";
+  elements.sortSelect.value = state.sort;
+  elements.applyDialog.close();
+  openPanel();
+}
+
+function openDrawer() {
+  if (!state.facets) return;
+  state.draft = cloneFilters(state.filters);
+  state.drawerPanel = createFilterPanel(elements.drawerFilters, state.draft, state.facets, () => {});
+  elements.filterDrawer.hidden = false;
+}
+
+function closeDrawer() {
+  elements.filterDrawer.hidden = true;
+}
+
 function renderFilterChips() {
   const items = describeFilters(state.filters);
   if (items.length === 0) {
@@ -291,19 +448,37 @@ function renderFilterChips() {
         chip.setAttribute("aria-label", `${item.label} 지우기`);
         chip.append(createIcon("close-icon"));
         chip.addEventListener("click", () => {
-          item.remove();
-          changeFilters();
+          // 지금 필터를 복사해 그 조건만 지운 뒤 반영한다
+          const next = cloneFilters(state.filters);
+          describeFilters(next).find((candidate) => candidate.label === item.label)?.remove();
+          commitFilters(next);
         });
         return chip;
       }),
     );
   }
-  elements.editFiltersLink.href = pageUrl("search.html", filtersToParameters(state.filters));
+}
+
+// 추천 매물이 사용자가 정한 기준을 넘은 항목 (exceeds). 숫자 기준은 딱 자르지 않아서 조금 넘는 좋은 매물도 추천한다
+function exceedLabel(item, listing) {
+  if (item.kind === "budget") return `예산 +${formatPrice(item.over)}만원`;
+  if (item.kind === "price") return `가격 기준 +${formatPrice(item.over)}만원`;
+  if (item.kind === "mileage") return `주행 기준 +${formatMileage(item.over)}`;
+  if (item.kind === "year") return `연식 기준 ${listing.year < item.limit ? "−" : "+"}${item.over}년`;
+  return null;
 }
 
 function createRecommendationCard(recommendation) {
-  const card = createListingCard(fromApiListing(recommendation.listing), recommendation.rank);
-  card.querySelector(".listing-body").append(createElement("p", "listing-reason", recommendation.reason));
+  const listing = fromApiListing(recommendation.listing);
+  const card = createListingCard(listing, recommendation.rank);
+  const body = card.querySelector(".listing-body");
+  const labels = (recommendation.exceeds ?? []).map((item) => exceedLabel(item, listing)).filter(Boolean);
+  if (labels.length > 0) {
+    const row = createElement("div", "listing-exceeds");
+    row.append(...labels.map((label) => createElement("span", "exceed-badge", label)));
+    body.append(row);
+  }
+  body.append(createElement("p", "listing-reason", recommendation.reason));
   return card;
 }
 
@@ -320,7 +495,11 @@ async function renderListings() {
   const id = ++state.requestId;
 
   if (state.sort === "recommended") {
-    showListings(state.recommendations.map(createRecommendationCard), state.recommendations.length, "아직 추천한 매물이 없어요. 원하는 차를 말씀해 주세요.");
+    const shown = state.filterRecommendations
+      ? state.recommendations.filter((item) => matchesListing(fromApiListing(item.listing), state.filters))
+      : state.recommendations;
+    const emptyText = state.filterRecommendations ? "조건에 맞는 추천 매물이 없어요." : "아직 추천한 매물이 없어요. 원하는 차를 말씀해 주세요.";
+    showListings(shown.map(createRecommendationCard), shown.length, emptyText);
     return;
   }
 
@@ -336,8 +515,26 @@ async function renderListings() {
 // 이벤트 연결
 
 setupHeaderSearch((text) => {
-  state.filters.searchText = text;
-  changeFilters();
+  const next = cloneFilters(state.filters);
+  next.searchText = text;
+  commitFilters(next);
+});
+
+elements.editFiltersButton.addEventListener("click", openDrawer);
+elements.closeDrawerButton.addEventListener("click", closeDrawer);
+elements.drawerResetButton.addEventListener("click", () => {
+  Object.assign(state.draft, createEmptyFilters());
+  state.drawerPanel.sync();
+});
+elements.drawerApplyButton.addEventListener("click", () => {
+  closeDrawer();
+  commitFilters(state.draft);
+});
+
+elements.applyRecommendButton.addEventListener("click", recommendWithFilters);
+elements.applyWithinButton.addEventListener("click", filterWithinRecommendations);
+elements.applyDialog.addEventListener("click", (event) => {
+  if (event.target === elements.applyDialog) elements.applyDialog.close(); // 바깥을 누르면 바꾸지 않고 닫는다
 });
 
 elements.chatForm.addEventListener("submit", (event) => {
@@ -383,8 +580,9 @@ elements.menuChat.setAttribute("aria-current", "page");
 elements.sessionTitle.textContent = state.title;
 
 async function start() {
-  // 모델 필터를 API 값(제조사:모델)으로 바꾸려면 모델 목록이 필요하다
-  await loadFacets().catch(() => null);
+  // 모델 필터를 API 값(제조사:모델)으로 바꾸려면 모델 목록이 필요하다. 필터 서랍도 이 선택지로 그린다
+  state.facets = (await loadFacets().catch(() => null))?.facets ?? null;
+  elements.editFiltersButton.disabled = !state.facets;
 
   if (initialSessionId) {
     try {

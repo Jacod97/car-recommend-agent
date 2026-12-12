@@ -34,8 +34,10 @@ def _session_or_404(session_id, owner):
 def _start(body, request):
     """요청을 검사하고 세션을 잡는다(lock). (owner, session, is_new)"""
     owner = request.cookies.get(COOKIE)
-    if not body.message and body.profile is None:
-        raise ApiError(422, "VALIDATION_ERROR", "요청 값을 확인해 주세요.", [{"field": "message", "message": "message 또는 profile이 필요합니다."}])
+    # 기존 상담은 조건(filters)만 보내도 된다: 화면에서 조건을 바꾸고 바로 다시 추천받을 때
+    if not body.message and body.profile is None and (body.filters is None or body.session_id is None):
+        raise ApiError(422, "VALIDATION_ERROR", "요청 값을 확인해 주세요.",
+                       [{"field": "message", "message": "message 또는 profile이 필요합니다. 기존 상담은 filters만 보내도 됩니다."}])
     if body.selected_listing and db.get_listing(body.selected_listing.source, body.selected_listing.id) is None:
         raise ApiError(404, "LISTING_NOT_FOUND", "매물을 찾을 수 없습니다.")
 

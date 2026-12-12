@@ -4,7 +4,7 @@
 
 ## 1. 구분 기준
 
-저장소의 Code는 System과 일회성 Code로 나눈다. System은 사용자 요청마다 실행되는 Code로, API, 그래프, Agent, 도구로 이루어진다. Agent는 LLM(Large Language Model)을 호출하는 단계 6개이고, 도구는 LLM 없이 Code로 계산하는 단계 3개다. 그래프는 Agent와 도구를 상태에 따라 호출하는 Code다(LangGraph). 일회성 Code는 데이터를 모으고, DB를 만들고, 살펴볼 때 사람이 직접 실행하는 Code다. 수집과 전처리가 여기에 속한다.
+저장소의 Code는 System과 일회성 Code로 나눈다. System은 사용자 요청마다 실행되는 Code로, API, 그래프, Agent, 도구로 이루어진다. Agent는 LLM(Large Language Model)을 호출하는 단계 6개이고, 도구는 LLM 없이 Code로 계산하는 단계 4개다. 그래프는 Agent와 도구를 상태에 따라 호출하는 Code다(LangGraph). 일회성 Code는 데이터를 모으고, DB를 만들고, 살펴볼 때 사람이 직접 실행하는 Code다. 수집과 전처리가 여기에 속한다.
 
 두 쪽은 전처리가 만든 DB 파일로만 이어진다. 전처리 Script가 `data/`의 수집 결과를 읽어 DB를 만들고, System은 그 DB를 읽는다. DB의 표·열 정의는 System의 `db.py`에 두고, 전처리 Script가 이것을 import해 그 형식대로 DB를 만든다. 정의가 한 곳에만 있어야 한쪽만 바뀌어 조회가 틀어지는 일이 없다.
 
@@ -17,7 +17,7 @@ Import 방향은 `scripts/` → `backend/`만 허용한다. `backend/`는 `scrip
 | 경로 | 구분 | 내용 | Git |
 |---|---|---|---|
 | `backend/` | System | API, 그래프, Agent, 도구, DB 조회 | 포함 |
-| `frontend/` | 화면 | API와 HTTP로만 통신하는 화면. 지금은 Electron 목업(`mockup/`, `docs/mockup.md`)만 있음 (미정: 같은 저장소에 둘지) | 포함 |
+| `frontend/` | 화면 | API와 HTTP로만 통신하는 화면. Electron 목업 파일을 바로 둔다(`docs/mockup.md`). 2026-12-08에 `frontend/mockup/`에서 옮김 (미정: 같은 저장소에 둘지) | 포함 |
 | `scripts/` | 일회성 | 수집 Script (`crawl*.py`), 전처리 (`preprocess/`) | 포함 |
 | `analysis.ipynb` | 일회성 | 수집한 매물·리뷰 데이터를 분석한 Notebook. 매물 정제와 적정가 계산도 여기서 해서 `data/cars_clean.csv`를 만든다 | 포함 |
 | `assets/model_images/` | 이미지 | 매물 사진이 없을 때 쓰는 모델 대표 이미지. 파일 이름은 `{제조사}_{모델}_{색}.webp` 또는 `{제조사}_{모델}.webp`(색은 API `color` 값) | 포함 |
@@ -25,6 +25,7 @@ Import 방향은 `scripts/` → `backend/`만 허용한다. `backend/`는 `scrip
 | `logs/` | 로그 | 에이전트 사이에 오간 데이터(`trace.log`), LLM 호출마다 토큰 수와 비용(`usage.jsonl`). 백엔드가 만듦 | 제외 |
 | `docs/` | 문서 | 설계 문서 | 포함 |
 | `pyproject.toml`, `uv.lock` | 설정 | 의존성, `backend` 패키지 빌드 설정 | 포함 |
+| `code/` | 제출 | 과제 제출용 복사본(2026-12-08). `backend/`, `frontend/`, `scripts/`, `analysis.ipynb`, `assets/model_images/`, `data/cars.db`에 `requirements.txt`(서버 실행 패키지만), `README.md`(Quick Start), `.env.example`을 더함. 원본을 고치면 다시 복사해야 함 | 미정 |
 
 ## 2. backend 구조
 
@@ -50,6 +51,7 @@ backend/
 ├─ tools/
 │   ├─ finance.py                  재무: 실수령, 월 부담, 월 부담에 맞는 차값
 │   ├─ scoring.py                  점수: 기준대로 매물 줄 세우기
+│   ├─ limits.py                   숫자 기준: 가격·연식·주행거리를 넓게 찾고 넘은 만큼 감점
 │   └─ review_search.py            리뷰 검색: 모델 태그로 거르고 의미·주제어로 찾기
 ├─ db.py                           DB 표·열 정의, 검색 조건 합치기, 조회
 ├─ schemas.py                      API 요청 형식, 에이전트 출력 형식
@@ -127,8 +129,9 @@ Agent는 LLM을 호출해 입력을 정해진 형식의 출력으로 바꾸는 �
 
 | 파일 | 하는 일 | 입력 → 출력 |
 |---|---|---|
-| `finance.py` (재무) | 실수령, 월 부담(할부 + 유지비), 월 부담에 맞는 차값을 계산함. 무리로 보는 선(월 여유의 30%)과 살 여력 여부도 냄 | 재무 정보 → 월 여유, 무리 선에 맞춘 차값, 월 부담 |
-| `scoring.py` (점수) | 기준대로 매물 점수를 매겨 상위 30대를 남김. 모델마다 대수를 제한함 | 매물 + 기준 → 상위 30대와 요약 |
+| `finance.py` (재무) | 실수령, 월 부담(할부 + 유지비), 월 부담에 맞는 차값을 계산함. 무리로 보는 선(월 여유의 30%)과 살 여력 여부도 냄. 처음 예산을 정할 때 화면에 보여 줄 계산식 값도 만듦(`explain`) | 재무 정보 → 월 여유, 무리 선에 맞춘 차값, 월 부담 |
+| `scoring.py` (점수) | 기준대로 매물 점수를 매겨 상위 30대를 남김. 모델마다 대수를 제한함. 숫자 기준을 넘은 매물은 넘은 만큼 깎음 | 매물 + 기준 → 상위 30대와 요약 |
+| `limits.py` (숫자 기준) | 화면 필터의 숫자 항목과 대화의 숫자 기준을 합쳐, 허용 범위까지 넓힌 검색 조건식과 넘은 정도·감점을 계산함 | 기준 + 매물 → 검색 조건식, 넘은 항목, 감점 |
 | `review_search.py` (리뷰 검색) | 모델 태그로 거른 뒤 임베딩 의미 점수에 주제어 점수를 더해 문단을 찾음. 임베딩이 없으면 낱말로 찾음 | 질의 + 모델 → 리뷰 문단, 모델별 문단 수 |
 
 ## 6. graph

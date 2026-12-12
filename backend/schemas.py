@@ -70,11 +70,21 @@ class ChatRequest(BaseModel):
 # 에이전트 출력 (LLM 구조화 출력. 기본값 없이 모든 필드를 채우게 한다)
 
 
+class Limits(BaseModel):
+    """대화에서 말한 숫자 기준. 매물을 딱 자르지 않고 넘은 만큼 점수를 깎는다 (tools/limits.py). 말하지 않은 항목은 null."""
+
+    mileage_max: int | None          # km
+    year_min: int | None
+    year_max: int | None
+
+
 class Patch(BaseModel):
     """커뮤니케이터가 내는 니즈 상태 수정. 바뀐 종류는 라우터가 적용 전후를 비교해 정한다."""
 
-    add_hard: list[str]              # 필수 조건 문장 ("국산차만", "트림 익스클루시브 이상", "가격 2,000 이하")
+    add_hard: list[str]              # 필수 조건 문장 ("국산차만", "트림 익스클루시브 이상", "가격 2,000은 절대 넘지 않게")
     remove_hard: list[int]           # 지울 필수 조건 id
+    set_limits: Limits               # 숫자 기준 ("5만km 이하", "2021년 이후"). 바꾸지 않는 항목은 null
+    clear_limits: list[Literal["mileage_max", "year_min", "year_max"]]  # 없애는 숫자 기준
     add_model_level: list[str]       # 점수 항목에 없는 선호 (승차감, 2열 공간, 크기)
     remove_model_level: list[int]
     add_listing_level: list[str]     # 점수 항목에 있는 선호 (연비, 연식, 주행거리, 무사고, 시세 대비)

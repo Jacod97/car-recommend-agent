@@ -109,7 +109,7 @@ GET /listings?brand=기아&model=기아:쏘렌토&year_min=2021&price_max=3500&s
 | 본문 필드 | 형식 | 설명 |
 |---|---|---|
 | `session_id` | UUID 문자열 또는 `null` | 생략하거나 `null`이면 새 상담. 기존 값이면 그 상담을 이어간다 |
-| `message` | 문자열 또는 `null` | 앞뒤 공백을 없앤 뒤 1~2,000자. 새 상담을 설문만으로 시작할 때는 생략할 수 있다 |
+| `message` | 문자열 또는 `null` | 앞뒤 공백을 없앤 뒤 1~2,000자. 새 상담을 설문만으로 시작할 때, 기존 상담에서 조건(`filters`)만 바꿔 바로 다시 추천받을 때는 생략할 수 있다 |
 | `profile` | [`Profile`](#profile), 선택 | 상담 시작 설문의 답. 보내면 저장된 설문을 통째로 교체한다 |
 | `filters` | 객체, 선택 | [검색 필터](#검색-필터)의 키와 검증 규칙을 사용하고 다중 값은 JSON 배열로 보낸다 |
 | `selected_listing` | `{ "source": string, "id": string }`, 선택 | 매물 카드에서 시작한 질문의 대상 |
@@ -167,6 +167,8 @@ GET /listings?brand=기아&model=기아:쏘렌토&year_min=2021&price_max=3500&s
 ### 동작 규칙
 
 - 새 상담에는 `message`와 `profile` 중 하나 이상이 있어야 한다. 설문을 건너뛰면 `profile: {}`을 보낸다.
+- 기존 상담은 `filters`만 보내도 된다. 바뀐 조건으로 바로 다시 추천한다(`type: "recommendation"`).
+- 가격·연식·주행거리 조건은 추천에서 딱 자르지 않는다. 조금 넘는 좋은 매물도 추천하고, 넘은 항목을 `Recommendation.exceeds`로 알린다. `GET /listings`는 조건대로 자른다.
 - `profile`을 보낸 턴은 추가 질문 없이 추천(`type: "recommendation"`)을 반환한다. 생략하면 저장된 설문을 그대로 쓴다.
 - 요청에 담긴 `filters`는 저장된 조건을 통째로 교체한다. `{}`를 보내면 조건을 모두 지운다. 생략하면 기존 상담은 저장된 조건을 쓰고, 새 상담은 `{}`로 시작한다.
 - “이 중에 뭐가 좋아?”는 저장된 검색 조건에 맞는 매물을 비교한다. “2번 차”는 상담에 저장된 추천 순위로 대상을 찾는다.
@@ -177,7 +179,7 @@ GET /listings?brand=기아&model=기아:쏘렌토&year_min=2021&price_max=3500&s
 
 | HTTP | `error.code` | 발생 조건 |
 |---|---|---|
-| `422` | `VALIDATION_ERROR` | 본문 타입·범위 오류, 새 상담에 `message`와 `profile`이 모두 없음, 공백뿐인 메시지, 잘못된 매물 식별자 |
+| `422` | `VALIDATION_ERROR` | 본문 타입·범위 오류, 새 상담에 `message`와 `profile`이 모두 없음, 기존 상담에 `message`·`profile`·`filters`가 모두 없음, 공백뿐인 메시지, 잘못된 매물 식별자 |
 | `404` | `SESSION_NOT_FOUND` | 상담이 없거나 현재 사용자 소유가 아님 |
 | `404` | `LISTING_NOT_FOUND` | `selected_listing`이 가리키는 매물이 없음 |
 | `409` | `TURN_IN_PROGRESS` | 같은 상담의 직전 메시지를 처리 중 |
@@ -379,13 +381,14 @@ GET /chat/sessions/b9bfc6d5-fc77-45e3-9ced-9e52099d0564
 
 #### `AssistantMessage`
 
-사용자 메시지와 동일한 `message_id`, `text`, `created_at` 형식을 사용하고 `role`은 `assistant`다. 여기에 세 필드를 포함한다.
+사용자 메시지와 동일한 `message_id`, `text`, `created_at` 형식을 사용하고 `role`은 `assistant`다. 여기에 네 필드를 포함한다.
 
 | 필드 | 형식 | 설명 |
 |---|---|---|
 | `type` | 열거형 | `clarification`(추가 질문 또는 예산 조정 확인), `answer`(매물·모델 정보), `recommendation`(순위가 매겨진 매물 제안) |
 | `recommendations` | [`Recommendation`](#recommendation) 배열 | 추천 순위순 최대 5대. 같은 모델은 최대 2대까지 포함한다. 단, 조건에 맞는 모델이 1~2개뿐이면 5대를 채울 만큼 늘린다 |
 | `citations` | 객체 배열 | 실제 참고한 자료의 `title`, `source`, `url`(모두 문자열) |
+| `budget_notice` | [`BudgetNotice`](#budgetnotice) 또는 `null` | 처음 예산을 정한 답변에만 있다. 그 밖에는 `null` |
 
 추천 턴에서 조건을 만족하는 매물이 없으면 `type: "recommendation"`, `recommendations: []`를 반환하고 `text`에 이유를 담는다.
 
@@ -396,6 +399,21 @@ GET /chat/sessions/b9bfc6d5-fc77-45e3-9ced-9e52099d0564
 | `rank` | 정수 | 1부터 이어지는 추천 순위 |
 | `listing` | [`Listing`](#listing) | 추천 매물 |
 | `reason` | 문자열 | 해당 매물을 선택한 이유 |
+| `exceeds` | 객체 배열 | 사용자가 정한 기준을 넘은 항목. `kind`(`budget` 예산, `price`·`mileage`·`year` 숫자 조건), `limit`(기준값), `over`(넘은 양: 만원, km, 년). 넘지 않았으면 빈 배열 |
+
+#### `BudgetNotice`
+
+설문의 연봉으로 처음 예산을 정할 때 붙는 계산 안내. 숫자는 서버가 계산한다. 금액은 만원.
+
+| 필드 | 형식 | 설명 |
+|---|---|---|
+| `inputs` | 객체 | 계산에 쓴 값: `annual_salary`, `take_home_ratio`(0.83), `fixed_expense_monthly`, `car_budget_ratio`(0.3), `maintenance_monthly`(23), `loan_months`(60), `loan_rate`(0.06), `cash`, `transfer_cost_ratio`(0.07) |
+| `values` | 객체 | 단계별 결과: `take_home_monthly`(월 실수령), `monthly_room`(월 여유), `burden_line`(차에 쓸 월 한도), `loan`(할부 가능 금액), `price_at_line`(무리 없는 최대 차값) |
+| `budget` | 숫자 | 추천에 쓴 예산 |
+| `user_budget` | 숫자 또는 `null` | 희망 가격 |
+| `stance` | 열거형 | `raise`, `keep`, `lower`, `unaffordable` |
+| `summary` | 문자열 | 한 줄 요약 ("희망 3,000만원보다 112만원 낮은 2,888만원을 최대 예산으로 권장해요.") |
+| `note` | 문자열 또는 `null` | 사정(대출, 결혼 등)을 보고 계산과 다른 예산을 정했을 때 그 이유 |
 
 ### 오류 본문
 

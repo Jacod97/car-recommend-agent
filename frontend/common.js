@@ -194,6 +194,47 @@ function hasFilters(filters) {
   return Object.keys(filtersToParameters(filters)).length > 0;
 }
 
+function cloneFilters(filters) {
+  const selected = Object.fromEntries(Object.entries(filters.selected).map(([key, values]) => [key, new Set(values)]));
+  return { ...filters, selected };
+}
+
+function sameFilters(first, second) {
+  const canonical = (filters) =>
+    JSON.stringify([
+      FILTER_SET_KEYS.map((key) => [...filters.selected[key]].sort()),
+      FILTER_NUMBER_KEYS.map((key) => filters[key]),
+      filters.priceDropOnly,
+      filters.searchText,
+    ]);
+  return canonical(first) === canonical(second);
+}
+
+// 받아 둔 매물(fromApiListing)이 필터에 맞는지. 추천 매물 안에서만 거를 때 쓴다. 규칙은 백엔드 db.filter_parts와 같다
+function matchesListing(listing, filters) {
+  const selected = filters.selected;
+  const allows = (key, value) => selected[key].size === 0 || selected[key].has(value);
+  if (selected.maker.size > 0 || selected.model.size > 0) {
+    // 모델은 같은 제조사 안에서만 좁힌다: 현대·기아 + 쏘렌토 → 기아는 쏘렌토만, 현대는 전체
+    const makersWithModel = new Set([...selected.model].map(makerOfModel));
+    const byModel = selected.model.has(listing.model);
+    const byMaker = selected.maker.has(listing.maker) && !makersWithModel.has(listing.maker);
+    if (!byModel && !byMaker) return false;
+  }
+  if (!allows("bodyType", listing.bodyType) || !allows("fuel", listing.fuel)) return false;
+  if (!allows("accident", listing.accident) || !allows("source", listing.source)) return false;
+  const within = (value, minimum, maximum) =>
+    (minimum === null || (value ?? -Infinity) >= minimum) && (maximum === null || (value ?? Infinity) <= maximum);
+  if (!within(listing.price, filters.priceMinimum, filters.priceMaximum)) return false;
+  if (!within(listing.year, filters.yearMinimum, filters.yearMaximum)) return false;
+  if (!within(listing.mileage, null, filters.mileageMaximum)) return false;
+  if (filters.priceDropOnly && !(listing.previousPrice > listing.price)) return false;
+  if (filters.searchText) {
+    return normalizeText(`${listing.maker}${listing.model}${listing.trim ?? ""}`).includes(normalizeText(filters.searchText));
+  }
+  return true;
+}
+
 function makerOfModel(model) {
   return MODEL_MAKERS[model];
 }

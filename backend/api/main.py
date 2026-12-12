@@ -9,17 +9,17 @@ from fastapi.staticfiles import StaticFiles
 from backend.api import ApiError, chat, listings, to_api_error
 from backend.config import MODEL_IMAGE_DIR, ROOT
 
-MOCKUP_DIR = ROOT / "frontend" / "mockup"
+FRONTEND_DIR = ROOT / "frontend"
 
 app = FastAPI(title="차 뭐사징? API")
 app.add_middleware(CORSMiddleware, allow_origin_regex=".*", allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 app.include_router(listings.router)
 app.include_router(chat.router)
 
-# 목업 화면을 같은 주소에서 연다(http://localhost:8000/app/). 같은 출처라 상담 쿠키가 그대로 오간다
+# 화면을 같은 주소에서 연다(http://localhost:8000/app/). 같은 출처라 상담 쿠키가 그대로 오간다
 app.mount("/images/models", StaticFiles(directory=MODEL_IMAGE_DIR, check_dir=False), name="model_images")
-if MOCKUP_DIR.exists():
-    app.mount("/app", StaticFiles(directory=MOCKUP_DIR, html=True), name="app")
+if FRONTEND_DIR.exists():
+    app.mount("/app", StaticFiles(directory=FRONTEND_DIR, html=True), name="app")
 
     @app.middleware("http")
     async def revalidate_app(request: Request, call_next):
