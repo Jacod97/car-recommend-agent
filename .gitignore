@@ -16,3 +16,12 @@ CLAUDE.md
 
 # 크롤링 결과 (용량이 커서 저장소에 올리지 않음)
 data/
+
+# 인증키
+.env
+
+# Node 패키지
+node_modules/
+
+# 에이전트 추적 로그
+logs/
